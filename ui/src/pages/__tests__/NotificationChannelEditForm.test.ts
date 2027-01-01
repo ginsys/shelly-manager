@@ -7,8 +7,11 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '7' } }),
 }))
 
+vi.mock('@/api/passwords', () => ({ getPasswordsToEnter: vi.fn() }))
+
 import NotificationChannelDetailPage from '../NotificationChannelDetailPage.vue'
 import { useNotificationsStore } from '@/stores/notifications'
+import { getPasswordsToEnter } from '@/api/passwords'
 
 // ginsys/shelly-manager#783: edit a channel's config from the channel page. The read config is what the server
 // sends (internal/notification/config_secrets.go): `url`, `webhook_url` and `headers` masked whole and `secret`
@@ -21,6 +24,8 @@ const RouterLinkStub = { props: ['to'], render(this: any) { return h('a', this.$
 const realCreateElement = Document.prototype.createElement.bind(document)
 
 beforeEach(() => {
+  vi.mocked(getPasswordsToEnter).mockReset()
+  vi.mocked(getPasswordsToEnter).mockResolvedValue([])
   vi.mocked(document.createElement).mockImplementation(((tag: string, opts?: any) => realCreateElement(tag, opts)) as any)
 })
 afterEach(() => {
@@ -255,5 +260,98 @@ describe('NotificationChannelDetailPage edit form', () => {
     await save(wrapper)
 
     expect(vi.mocked(store.saveChannel).mock.calls[0][1].config).toEqual({ url: MASK, method: 'POST' })
+  })
+})
+
+// ginsys/shelly-manager#1220: a credential whose saved value is gone reads as the same placeholder as a
+// stored one. The list of passwords to enter again says which it is.
+describe('a channel with lost values', () => {
+  const lose = (...fields: string[]) => vi.mocked(getPasswordsToEnter)
+    .mockResolvedValue([{ kind: 'channel', id: 7, name: 'Ops hook', missing: [], fields }])
+  const sentConfig = (store: any) => vi.mocked(store.saveChannel).mock.calls[0][1]
+  const lost = { ...webhook, config: { ...webhook.config, template: 'enc:lost' } }
+
+  it('shows each as not saved, and with nothing typed sends back what was read, without the lost text', async () => {
+    lose('headers', 'secret', 'template', 'url')
+    const { wrapper, store } = await mountEdit(lost)
+    await openEdit(wrapper)
+
+    for (const slot of ['url', 'headers', 'secret']) {
+      expect(field(wrapper, `channel-lost-${slot}`).text()).toBe('Not saved here. Type it again.')
+      expect(field(wrapper, `channel-keep-${slot}`).exists()).toBe(false)
+    }
+    expect((field(wrapper, 'channel-webhook-url').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('form').element.querySelectorAll('[required]').length).toBe(0)
+    await save(wrapper)
+
+    expect(sentConfig(store).config).toEqual({ url: MASK, method: 'PUT', headers: MASK, secret: MASK, timeout: 10, retries: 5 })
+    // Read again, for what the save ended.
+    expect(getPasswordsToEnter).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends a typed value in place of a lost one', async () => {
+    lose('url', 'secret')
+    const { wrapper, store } = await mountEdit(webhook)
+    await openEdit(wrapper)
+    await field(wrapper, 'channel-webhook-url').setValue('https://hooks.example.com/new')
+    await field(wrapper, 'channel-webhook-secret').setValue('new-signing-secret')
+    await save(wrapper)
+
+    expect(sentConfig(store).config).toMatchObject({
+      url: 'https://hooks.example.com/new', secret: 'new-signing-secret', headers: MASK,
+    })
+  })
+
+  it('does the same for the address of a Slack channel', async () => {
+    lose('webhook_url')
+    const { wrapper, store } = await mountEdit(slack)
+    await openEdit(wrapper)
+    expect(field(wrapper, 'channel-lost-webhook_url').exists()).toBe(true)
+    await save(wrapper)
+
+    expect(sentConfig(store).config.webhook_url).toBe(MASK)
+  })
+
+  it('shows the other recipients without the mark, and an untouched box keeps the list as read', async () => {
+    const recipients = ['ops@example.com', 'enc:lost']
+    lose('recipients')
+    const { wrapper, store } = await mountEdit({ ...email, config: { recipients } })
+    await openEdit(wrapper)
+    expect((field(wrapper, 'channel-recipients').element as HTMLTextAreaElement).value).toBe('ops@example.com')
+    expect(field(wrapper, 'channel-lost-recipients').exists()).toBe(true)
+    await save(wrapper)
+
+    expect(sentConfig(store).config).toEqual({ recipients })
+  })
+
+  it('replaces the list with what a changed box holds', async () => {
+    lose('recipients')
+    const { wrapper, store } = await mountEdit({ ...email, config: { recipients: ['enc:lost'] } })
+    await openEdit(wrapper)
+    expect(field(wrapper, 'channel-recipients').attributes('required')).toBeUndefined()
+    await field(wrapper, 'channel-recipients').setValue('night@example.com')
+    await save(wrapper)
+
+    expect(sentConfig(store).config).toEqual({ recipients: ['night@example.com'] })
+  })
+
+  it('says that it could not check, and offers the form as before', async () => {
+    vi.mocked(getPasswordsToEnter).mockRejectedValue(new Error('no answer'))
+    const { wrapper } = await mountEdit(webhook)
+    await openEdit(wrapper)
+
+    expect(field(wrapper, 'lost-unknown').text()).toBe('Could not check which passwords are missing here.')
+    expect(field(wrapper, 'channel-keep-url').exists()).toBe(true)
+  })
+
+  it('shows nothing new where nothing of this channel is lost', async () => {
+    vi.mocked(getPasswordsToEnter)
+      .mockResolvedValue([{ kind: 'channel', id: 8, name: 'other', missing: ['address'], fields: ['url'] }])
+    const { wrapper } = await mountEdit(webhook)
+    await openEdit(wrapper)
+
+    expect(field(wrapper, 'lost-unknown').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Not saved here')
+    expect(field(wrapper, 'channel-keep-url').exists()).toBe(true)
   })
 })

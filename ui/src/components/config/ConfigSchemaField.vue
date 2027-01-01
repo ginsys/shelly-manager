@@ -15,6 +15,7 @@
       :layer="layer"
       :errors="errors"
       :refusal="refusal"
+      :lost="lost"
       @set="(p, v) => emit('set', p, v)"
       @reset="p => emit('reset', p)"
       @remove="(p, button, secret) => emit('remove', p, button, secret)"
@@ -130,7 +131,8 @@
       @blur="draft = null"
     />
 
-    <p v-if="!bare && !overridden && inheritedValue !== undefined" class="field-inherited">
+    <p v-if="untouched" class="field-lost" data-note="lost">Not saved here. Type it again.</p>
+    <p v-if="!bare && !overridden && !isLost && inheritedValue !== undefined" class="field-inherited">
       Inherited: {{ schema.format === 'password' ? '••••' : inheritedText }}<span v-if="source"> from {{ source }}</span>
     </p>
     <p v-if="ownTarget" :id="ownTargetId" class="field-own-target" data-note="own-target">{{ ownTarget }}</p>
@@ -142,7 +144,7 @@
     <div v-if="dead || overridden || (!bare && canUseDefault) || keepsSecret || canEmptyList" class="field-actions">
       <button v-if="dead" type="button" class="link-btn" data-action="remove" :aria-label="`Remove ${label}`" :aria-describedby="`${inputId}-dead`" :disabled="disabled" @click="emit('remove', path, $event.currentTarget as HTMLElement, schema.format === 'password')">Remove</button>
       <button v-if="canEmptyList" type="button" class="link-btn" data-action="empty-list" :disabled="disabled" @click="onEmptyList">Use an empty list</button>
-      <button v-if="keepsSecret && !dead" type="button" class="link-btn" data-action="clear-secret" @click="emit('set', path, '')">Clear stored password</button>
+      <button v-if="keepsSecret && !dead" type="button" class="link-btn" data-action="clear-secret" @click="emit('set', path, '')">{{ isLost ? 'Remove this password' : 'Clear stored password' }}</button>
       <button v-if="overridden && !dead" type="button" class="link-btn" data-action="reset" :aria-label="bare ? `Reset ${label}` : undefined" :disabled="disabled" @click="onReset">Reset</button>
       <button v-if="!bare && canUseDefault" type="button" class="link-btn" data-action="use-default" @click="onUseDefault">
         Use default ({{ formatValue(schema.default) }})
@@ -164,6 +166,8 @@ import {
   isItem,
   itemKey,
   listIds,
+  LOST_MARK,
+  lostAt,
   notOnText,
   ownTargetNote,
   pathKey,
@@ -195,6 +199,8 @@ interface Props {
   refusal?: string
   // What is saved on this device at this place.
   saved?: unknown
+  // The places of this record whose saved value is gone.
+  lost?: string[]
   // True while the page counts this line's box as holding no complete number.
   unfinished?: boolean
 }
@@ -307,12 +313,19 @@ function shown(value: any, separator: string): string {
 
 const inheritedText = computed(() => shown(inheritedValue.value, ', '))
 
+const isLost = computed(() => lostAt(props.lost ?? [], key.value))
+// A lost value of which the server gave only the mask or the mark: the box stays empty, and what the
+// server gave goes back with a save, unless something is typed.
+const untouched = computed(() => isLost.value &&
+  (!overridden.value || override.value === SAVED_SECRET_MASK || override.value === LOST_MARK))
+
 // A line's box shows a saved password of this device as an empty box, so that typing replaces it and
 // cannot add to the mask.
-const hidesMask = computed(() =>
-  !!props.bare && props.schema.format === 'password' && override.value === SAVED_SECRET_MASK)
+const hidesMask = computed(() => untouched.value ||
+  (!!props.bare && props.schema.format === 'password' && override.value === SAVED_SECRET_MASK))
 
 const placeholder = computed(() => {
+  if (untouched.value) return ''
   if (hidesMask.value) return '••••'
   if (inheritedValue.value !== undefined) {
     return props.schema.format === 'password' ? '••••' : shown(inheritedValue.value, '\n')
@@ -431,10 +444,13 @@ function onNumberInput(input: HTMLInputElement) {
 function onTextInput(value: string) {
   draft.value = value
   if (value === '') {
-    // A line's box is empty over a saved password: emptying what was typed keeps it, and Reset removes it.
-    if (props.bare && props.schema.format === 'password' && props.saved !== undefined) {
-      emit('set', props.path, props.saved)
-    } else emit('reset', props.path)
+    // The box is empty over a saved password, or over a lost value: emptying what was typed keeps what
+    // is saved, and Reset removes it.
+    const password = props.schema.format === 'password'
+    if (props.bare && (password || isLost.value) && props.saved !== undefined) emit('set', props.path, props.saved)
+    // A template leaves a password out to keep it; another value is kept only by sending its mark.
+    else if (isLost.value && !password) emit('set', props.path, LOST_MARK)
+    else emit('reset', props.path)
     return
   }
   emit('set', props.path, value)
@@ -503,7 +519,7 @@ function onJsonInput(text: string) {
 .field-hint, .field-inherited, .field-note { color: #64748b; }
 .field-not-on { font-size: 12px; margin: 0; color: #92400e; }
 .field-error { color: #b91c1c; }
-.field-dead, .field-own-target { font-size: 12px; margin: 0; color: #92400e; }
+.field-dead, .field-own-target, .field-lost { font-size: 12px; margin: 0; color: #92400e; }
 /* The note comes and goes as a person types: it wraps in the column and does not widen it. */
 .field-own-target { contain: inline-size; }
 .field-actions { display: flex; gap: 12px; }

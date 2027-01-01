@@ -569,6 +569,13 @@ export function templateSchemaTarget(
 // sent; it only satisfies the required check. A save that leaves a password out keeps it.
 export const SAVED_SECRET_MASK = '********'
 
+// What stands where a saved password is gone, until a new one is saved.
+export const LOST_MARK = 'enc:lost'
+
+// True where the list of passwords to enter again names this place of a record, or a place inside it.
+export const lostAt = (fields: string[], at: string) =>
+  fields.some((field) => field === at || field.startsWith(`${at}.`))
+
 export function savedSecretBaseline(saved: {
   stored_secrets?: string[]
   has_wifi_password?: boolean

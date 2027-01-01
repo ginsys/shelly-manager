@@ -105,6 +105,7 @@
                     :layer="layer"
                     :errors="errors"
                     :refusal="refusal"
+                    :lost="lost"
                     @set="setField"
                     @reset="resetField"
                     @remove="removeField"
@@ -121,6 +122,7 @@
                   :layer="layer"
                   :errors="errors"
                   :refusal="refusal"
+                  :lost="lost"
                   @set="setField"
                   @reset="resetField"
                   @remove="removeField"
@@ -174,6 +176,8 @@ interface Props {
   // supply is not required (see validateOverrides).
   layer?: boolean
   sources?: Record<string, string>
+  // The places of the record whose saved value is gone.
+  lost?: string[]
 }
 
 const props = defineProps<Props>()

@@ -188,7 +188,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 - **Passwords to enter again** (`components/devices/PasswordsToEnter.vue`, `api/passwords.ts`) stands on the
   Devices page only while `GET /api/v1/passwords-to-enter` names a place, and links each line to the page where
-  the value is typed.
+  the value is typed. The Settings tab, the template page and the channel form read the same list
+  (`composables/useLostFields.ts`) and show such a value as not saved.
 
 - **Search for devices is on the Devices page** (`components/devices/DeviceSearch.vue`, `api/discovery.ts`).
   `POST /api/v1/discover` starts it, and the page reads `GET /api/v1/discover` every 2 seconds only while one

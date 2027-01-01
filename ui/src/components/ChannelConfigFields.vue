@@ -2,9 +2,10 @@
   <template v-if="type === 'email'">
     <div class="form-group">
       <label>Recipients:</label>
+      <p v-if="isLost('recipients')" class="lost" data-testid="channel-lost-recipients">{{ NOT_SAVED }}</p>
       <textarea
         v-model="fields.recipients"
-        required
+        :required="!isLost('recipients')"
         rows="3"
         class="form-input"
         placeholder="One address per line, or separated by commas"
@@ -19,13 +20,14 @@
   <template v-else-if="type === 'webhook'">
     <div class="form-group">
       <label>URL:</label>
-      <label v-if="stored.url" class="keep">
+      <label v-if="stored.url && !isLost('url')" class="keep">
         <input v-model="keep.url" type="checkbox" data-testid="channel-keep-url" /> Keep the stored URL
       </label>
+      <p v-if="isLost('url')" class="lost" data-testid="channel-lost-url">{{ NOT_SAVED }}</p>
       <input
-        v-if="!keep.url"
+        v-if="!keep.url || isLost('url')"
         v-model="fields.webhookUrl"
-        required
+        :required="!isLost('url')"
         autocomplete="off"
         class="form-input"
         placeholder="https://"
@@ -40,10 +42,11 @@
     </div>
     <div class="form-group">
       <label>Headers (optional):</label>
-      <label v-if="stored.headers" class="keep">
+      <label v-if="stored.headers && !isLost('headers')" class="keep">
         <input v-model="keep.headers" type="checkbox" data-testid="channel-keep-headers" /> Keep the stored headers
       </label>
-      <template v-if="!keep.headers">
+      <p v-if="isLost('headers')" class="lost" data-testid="channel-lost-headers">{{ NOT_SAVED }}</p>
+      <template v-if="!keep.headers || isLost('headers')">
         <div v-for="(row, i) in fields.headers" :key="i" class="header-row">
           <input v-model="row.key" placeholder="Name" class="form-input" data-testid="channel-header-name" />
           <input v-model="row.value" placeholder="Value" autocomplete="off" class="form-input" data-testid="channel-header-value" />
@@ -63,11 +66,12 @@
     </div>
     <div class="form-group">
       <label>Secret (optional, signs the payload):</label>
-      <label v-if="stored.secret" class="keep">
+      <label v-if="stored.secret && !isLost('secret')" class="keep">
         <input v-model="keep.secret" type="checkbox" data-testid="channel-keep-secret" /> Keep the stored secret
       </label>
+      <p v-if="isLost('secret')" class="lost" data-testid="channel-lost-secret">{{ NOT_SAVED }}</p>
       <input
-        v-if="!keep.secret"
+        v-if="!keep.secret || isLost('secret')"
         v-model="fields.secret"
         type="password"
         autocomplete="off"
@@ -79,13 +83,14 @@
   <template v-else>
     <div class="form-group">
       <label>Webhook URL:</label>
-      <label v-if="stored.webhook_url" class="keep">
+      <label v-if="stored.webhook_url && !isLost('webhook_url')" class="keep">
         <input v-model="keep.webhook_url" type="checkbox" data-testid="channel-keep-webhook_url" /> Keep the stored webhook URL
       </label>
+      <p v-if="isLost('webhook_url')" class="lost" data-testid="channel-lost-webhook_url">{{ NOT_SAVED }}</p>
       <input
-        v-if="!keep.webhook_url"
+        v-if="!keep.webhook_url || isLost('webhook_url')"
         v-model="fields.slackUrl"
-        required
+        :required="!isLost('webhook_url')"
         autocomplete="off"
         class="form-input"
         placeholder="https://hooks.slack.com/services/..."
@@ -106,22 +111,29 @@
 <script setup lang="ts">
 import type { ChannelType } from '@/api/notification'
 import { WEBHOOK_METHODS, type ChannelFields } from '@/utils/channelConfig'
+import { lostAt } from '@/utils/config-form'
 
 // The config fields of one channel type, for the create form and the edit form. The server decides what is
 // valid and says why when it refuses. In the edit form a credential the server stores is a "Keep the stored
 // ..." choice, on by default: while it is on, its input is not rendered at all (a hidden required input
-// would block the form's submit) and the form sends the placeholder back.
+// would block the form's submit) and the form sends the placeholder back. A lost credential is not stored,
+// so it has an empty input and no such choice.
 // `fields`, `stored` and `keep` belong to the form that holds this component, which reads them when it
 // submits. The create form passes only the first two.
-withDefaults(
+const props = withDefaults(
   defineProps<{
     type: ChannelType
     fields: ChannelFields
     stored?: Record<string, boolean>
     keep?: Record<string, boolean>
+    // The places of the channel whose saved value is gone.
+    lost?: string[]
   }>(),
-  { stored: () => ({}), keep: () => ({}) }
+  { stored: () => ({}), keep: () => ({}), lost: () => [] }
 )
+
+const NOT_SAVED = 'Not saved here. Type it again.'
+const isLost = (slot: string) => lostAt(props.lost, slot)
 </script>
 
 <style scoped>
@@ -135,6 +147,11 @@ withDefaults(
 }
 .form-group .keep {
   font-weight: 400;
+}
+.lost {
+  margin: 0 0 4px;
+  color: #92400e;
+  font-size: 13px;
 }
 .form-input {
   width: 100%;

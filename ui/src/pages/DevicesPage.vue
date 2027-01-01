@@ -247,7 +247,7 @@
       :checking="store.checkingSelection"
       :removedCount="store.removedFromSelection"
       @close="showBulkDialog = false"
-      @complete="store.fetchDevices()"
+      @complete="store.fetchDevices(); passwords?.read()"
       @remove="store.deselect([$event])"
       @check="deviceSearch?.check($event)"
     />

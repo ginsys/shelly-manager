@@ -21,6 +21,9 @@ type LostPlace struct {
 	ID      uint     `json:"id"`
 	Name    string   `json:"name"`
 	Missing []string `json:"missing"`
+	// Fields are the places of Missing as they are stored, such as wifi.password: a form finds its
+	// own boxes by them.
+	Fields []string `json:"fields"`
 }
 
 // lostWords names a place of a column as a person knows it. A place without a word keeps its path.
@@ -96,7 +99,8 @@ func LostPlaces(ctx context.Context, db *gorm.DB) ([]LostPlace, error) {
 			words[place] = true
 		}
 		if len(words) > 0 {
-			list = append(list, LostPlace{Kind: kind, ID: id, Name: name, Missing: slices.Sorted(maps.Keys(words))})
+			list = append(list, LostPlace{Kind: kind, ID: id, Name: name, Missing: slices.Sorted(maps.Keys(words)),
+				Fields: slices.Sorted(maps.Keys(places))})
 		}
 	}
 	// A device is shown, and so sorted, by its name and what tells it apart.

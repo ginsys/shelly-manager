@@ -85,6 +85,10 @@ describe('the passwords to enter after a delete', () => {
     await flushPromises()
 
     expect(getPasswordsToEnter).toHaveBeenCalledTimes(1)
+    // A bulk operation can end a line too: a check of past devices that logs in saves the login.
+    w.findComponent(Nothing).vm.$emit('complete')
+    await flushPromises()
+    expect(getPasswordsToEnter).toHaveBeenCalledTimes(2)
     w.unmount()
     mounted = null
     vi.unstubAllGlobals()

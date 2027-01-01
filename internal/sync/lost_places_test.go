@@ -50,13 +50,19 @@ func lostInstallation() *madeUp {
 
 func wantedPlaces() []LostPlace {
 	return []LostPlace{
-		{Kind: "device_login", ID: 2, Name: "hall (192.0.2.2)", Missing: []string{"login password"}},
-		{Kind: "device_login", ID: 1, Name: "Kitchen plug (AA0000000001)", Missing: []string{"login password"}},
+		{Kind: "device_login", ID: 2, Name: "hall (192.0.2.2)", Missing: []string{"login password"},
+			Fields: []string{"auth.password"}},
+		{Kind: "device_login", ID: 1, Name: "Kitchen plug (AA0000000001)", Missing: []string{"login password"},
+			Fields: []string{"login password"}},
 		{Kind: "device_settings", ID: 1, Name: "Kitchen plug (AA0000000001)", Missing: []string{
-			"MQTT password", "MQTT user name", "Wi-Fi password", "access point password", "action address"}},
-		{Kind: "template", ID: 1, Name: "Plug default", Missing: []string{"Wi-Fi password", "login password"}},
-		{Kind: "channel", ID: 2, Name: "Mail", Missing: []string{"address"}},
-		{Kind: "channel", ID: 1, Name: "Ops", Missing: []string{"address", "request headers", "signing secret"}},
+			"MQTT password", "MQTT user name", "Wi-Fi password", "access point password", "action address"},
+			Fields: []string{"actions.secret_urls", "mqtt.pass", "mqtt.user", "wifi.ap.key", "wifi.ap.pass",
+				"wifi.password"}},
+		{Kind: "template", ID: 1, Name: "Plug default", Missing: []string{"Wi-Fi password", "login password"},
+			Fields: []string{"auth.pass", "wifi.password"}},
+		{Kind: "channel", ID: 2, Name: "Mail", Missing: []string{"address"}, Fields: []string{"recipients"}},
+		{Kind: "channel", ID: 1, Name: "Ops", Missing: []string{"address", "request headers", "signing secret"},
+			Fields: []string{"headers", "secret", "url"}},
 	}
 }
 

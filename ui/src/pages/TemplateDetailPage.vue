@@ -53,8 +53,12 @@
           </div>
           <div class="info-item">
             <label>Secrets</label>
-            <span v-if="hasSecrets(template)" class="pill warning">has secrets</span>
+            <span v-if="lostFields.length > 0" class="pill warning" data-testid="secrets-lost">to enter again</span>
+            <span v-else-if="hasSecrets(template)" class="pill warning">has secrets</span>
             <span v-else class="pill">none</span>
+            <span v-if="lostFailed" role="alert" data-testid="lost-unknown">
+              Could not check which passwords are missing here.
+            </span>
           </div>
         </div>
       </div>
@@ -112,6 +116,7 @@
             :device-type="schemaTarget?.deviceType"
             :scope="schemaTarget?.scope"
             :inherited="savedSecrets"
+            :lost="lostFields"
             layer
           />
           <ul v-if="saveErrors.length > 0" class="save-errors" data-testid="template-save-errors">
@@ -159,6 +164,7 @@ import ConfigView from '@/components/config/ConfigView.vue'
 import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import TemplateDevices from '@/components/templates/TemplateDevices.vue'
 import { usePageError, useLateFailure } from '@/composables/useNotice'
+import { useLostFields } from '@/composables/useLostFields'
 import { clone, sameValue, savedSecretBaseline, templateSchemaTarget, type ConfigBody } from '@/utils/config-form'
 import { everyDeviceLeftOutLine, everyDeviceLine, everyDeviceMark } from '@/utils/everyDevice'
 
@@ -200,6 +206,8 @@ const configUntouched = computed(() =>
 // out; a changed body that leaves a password out keeps it, because the server keeps a password the
 // body omits. A template is a layer: no field is required for being incomplete.
 const savedSecrets = computed(() => (template.value ? savedSecretBaseline(template.value) : null))
+const { fields: lostFields, failed: lostFailed, read: readLost } =
+  useLostFields('template', () => route.params.id as string)
 
 // What a failed action says, in one panel.
 const { error: actionError, setError: setActionError, clearError: clearActionError } = usePageError()
@@ -236,6 +244,8 @@ async function load() {
 
   try {
     const id = route.params.id as string
+    // Here, so that the read after a save is the same one.
+    void readLost()
     template.value = await getTemplate(id)
     reads.value++
     if (template.value.scope === 'device_type') {

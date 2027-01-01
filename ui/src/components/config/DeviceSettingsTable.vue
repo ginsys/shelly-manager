@@ -63,6 +63,7 @@
                   :errors="edit.errors"
                   :disabled="edit.disabled"
                   :saved="getAt(edit.held, row.form!)"
+                  :lost="lost"
                   :unfinished="isUnfinished(row)"
                   @set="(path, value) => { keepOpen(group.key); emit('set', path, value) }"
                   @reset="(path) => { keepOpen(group.key); emit('reset', path) }"
@@ -74,7 +75,7 @@
                 <template v-if="ownValue(row) !== undefined">{{ ownText(row) }}</template>
                 <template v-else-if="!row.line || row.line.state === 'not_set'">{{ row.state === 'not_set' ? 'Not set' : '—' }}</template>
                 <template v-else>
-                  {{ setText(row) }}
+                  {{ savedText(row) }}
                   <span v-if="row.line.source" class="source">{{ sourceName(row.line.source) }}</span>
                 </template>
                 <button
@@ -115,7 +116,7 @@ import type { KeptComparison } from '@/api/configNew'
 import { getConfigSchema, type ConfigSchema } from '@/api/typedConfig'
 import ConfigSchemaField from '@/components/config/ConfigSchemaField.vue'
 import {
-  getAt, isIPv6Literal, isSettings, pathKey, sameValue, SAVED_SECRET_MASK, setAt, sourceKey, type ConfigBody, type ConfigPath,
+  getAt, isIPv6Literal, isSettings, lostAt, pathKey, sameValue,SAVED_SECRET_MASK, setAt, sourceKey, type ConfigBody, type ConfigPath,
 } from '@/utils/config-form'
 import { CHECKING, differsWords, verdict } from '@/utils/differences'
 import { notSentWords } from '@/utils/notSent'
@@ -154,6 +155,8 @@ const props = defineProps<{
     unfinished?: string[]
     disabled: boolean
   }
+  // The places of the device's own settings whose saved value is gone.
+  lost?: string[]
 }>()
 const emit = defineEmits<{
   read: []
@@ -229,8 +232,13 @@ const unsaved = (row: TableRow) => {
 // What a line without a box holds in the body, which only "Reset" can change.
 const ownValue = (row: TableRow): unknown =>
   (!props.edit || !row.reset || boxed(row) ? undefined : getAt(props.edit.overrides, row.reset))
-const ownText = (row: TableRow) =>
-  (row.line?.secret || ownValue(row) === SAVED_SECRET_MASK ? 'Set' : valueText(ownValue(row)))
+const isLost = (row: TableRow) => lostAt(props.lost ?? [], row.path)
+const NOT_SAVED = 'Not saved here. Type it again.'
+const savedText = (row: TableRow) => (isLost(row) ? NOT_SAVED : setText(row))
+const ownText = (row: TableRow) => {
+  if (isLost(row)) return NOT_SAVED
+  return row.line?.secret || ownValue(row) === SAVED_SECRET_MASK ? 'Set' : valueText(ownValue(row))
+}
 const resetWords = (row: TableRow) => {
   const value = ownValue(row)
   return Array.isArray(value) && value.every(isSettings) ? 'Reset the list' : 'Reset'
@@ -289,7 +297,7 @@ const groups = computed(() =>
     const entries = set.slice(0, 4).map((row) => ({
       path: row.path,
       name: set.filter((other) => other.short === row.short).length > 1 ? row.name : row.short,
-      value: setText(row),
+      value: savedText(row),
     }))
     const settings = group.rows.filter((row) => !row.holder).length
     const count = settings === 1 ? '1 setting' : `${settings} settings`
