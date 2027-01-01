@@ -34,7 +34,7 @@
         </div>
 
         <div v-if="staged && dropped" class="restore-notice">
-          The passwords of this backup were not restored. Type them again.
+          The passwords of this backup are not restored. Type them again afterwards.
         </div>
 
         <div v-if="!restoreSupported" class="form-error" data-testid="restore-sqlite-only">
@@ -95,7 +95,7 @@
           <strong>Error:</strong> {{ error }}
         </div>
 
-        <p v-if="canStage && replacesPending" class="replaces-note">
+        <p v-if="canStage && replacesPending && !staged" class="replaces-note">
           This replaces the restore already staged.
         </p>
 
