@@ -223,12 +223,14 @@ async function restoreFailure(e: any, fallback: string): Promise<Error & { statu
 // Answers with what will need a password after the restore.
 export async function stageRestore(backupId: string, choice?: RestoreChoice): Promise<string[]> {
   try {
-    const res = await api.post<APIResponse<{ need_password?: string[] }>>(
+    const res = await api.post<APIResponse<{ applies?: string; need_password?: string[] }>>(
       '/import/restore',
       { backup_id: backupId, ...choice },
       { timeout: BACKUP_TIMEOUT },
     )
-    return res.data?.data?.need_password ?? []
+    // A proxy's page with status 200 does not say that the restore is staged.
+    if (res.data?.data?.applies !== 'at the next start') throw new Error('The answer was not from Shelly Manager.')
+    return res.data.data.need_password ?? []
   } catch (e: any) {
     const err = await restoreFailure(e, 'Failed to stage the restore')
     // `answered` is true only for a refusal that staged nothing (4xx, or the 501 of a database that

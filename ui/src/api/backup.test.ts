@@ -232,11 +232,20 @@ describe('backup api', () => {
     })
 
     it('waits for staging as long as the server takes, which can be longer than the client waits', async () => {
-      ;(api.post as any).mockResolvedValue({ status: 202, data: { success: true, data: {} } })
+      ;(api.post as any).mockResolvedValue({ status: 202, data: { success: true, data: { applies: 'at the next start' } } })
 
       await stageRestore('b1')
 
       expect((api.post as any).mock.lastCall[2]?.timeout).toBeGreaterThan(5 * 60 * 1000)
+    })
+
+    it('does not take a proxy\'s page with status 200 for a staged restore', async () => {
+      ;(api.post as any).mockResolvedValue({ status: 200, data: '<html>Sign in</html>' })
+
+      const err = await stageRestore('b1').catch((e) => e)
+
+      expect(err).toBeInstanceOf(Error)
+      expect(err.answered).toBe(false)
     })
 
     it('says so when the database is not SQLite', async () => {

@@ -36,7 +36,7 @@ describe.each([
   let restore: () => Promise<unknown>
 
   beforeEach(() => {
-    restore = () => (live ? ok({ applies: 'now', kept_as: 'Before putting back Monday' }) : ok({}))
+    restore = () => ok(live ? { applies: 'now', kept_as: 'Before putting back Monday' } : { applies: 'at the next start' })
     vi.mocked(api.get as any).mockReset()
     vi.mocked(api.post as any).mockReset()
     vi.mocked(api.get as any).mockImplementation((path: string) => {

@@ -117,7 +117,7 @@ describe('putting a backup back at once', () => {
     vi.mocked(api.post as any).mockImplementation((path: string) =>
       path === '/import/restore-preview'
         ? ok({ backup_id: 'b1', name: 'Monday', valid: true, created_at: backup.created_at, content: live ? content : undefined, need_password: before })
-        : ok({ backup_id: 'b1', applies: live ? 'now' : 'next_start', kept_as: 'Before putting back Monday', need_password: after }),
+        : ok({ backup_id: 'b1', applies: live ? 'now' : 'at the next start', kept_as: 'Before putting back Monday', need_password: after }),
     )
     const wrapper = await openWindow()
     if (!live) {
