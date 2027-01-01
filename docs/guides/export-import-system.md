@@ -155,8 +155,9 @@ file away to restore without them.
 Where the database holds encrypted passwords, the restored ones are encrypted with the key of
 `security.encryption_key`, and without that key the command refuses. For a
 backup of another key, set that key as `security.encryption_key_old`, or run the command with
-`--without-passwords`: what was encrypted is then lost, and the command does not read the old key
-setting. A present database that cannot be read counts as none, and the command says so.
+`--without-passwords`: what was encrypted is then lost. Give one of the two: with an old key set,
+the command refuses that option. A present database that cannot be read counts as none, and the
+command says so.
 
 It exits non-zero and leaves the database as it was when a server or command has the database
 open, when the backup fails a check, and for PostgreSQL and MySQL. It also refuses a backup with
