@@ -130,7 +130,7 @@ func (k RestoreKeys) other(row *EncryptionKey) (string, error) {
 	case k.Server != nil && keyRefusal(row, k.Server) == nil:
 		return "", nil
 	// The server's word under another id, or another word under its id, is not another key.
-	case k.Server != nil && (row.KeyID == k.Server.ID() || opensWord(row, k.Server)):
+	case k.Server != nil && (row.KeyID == k.Server.ID() || decryptsWord(row, k.Server)):
 		return "", damaged
 	}
 	return row.KeyID, nil

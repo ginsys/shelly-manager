@@ -76,6 +76,12 @@ func opensWord(row *EncryptionKey, key *seal.Key) bool {
 	return err == nil && string(word) == keyWord
 }
 
+// decryptsWord says whether key made the word of the row, whatever the word holds: such a key is not lost.
+func decryptsWord(row *EncryptionKey, key *seal.Key) bool {
+	_, err := key.Open(row.Word)
+	return err == nil
+}
+
 // keyRefusal is why a server with key, which can be nil, may not use a database with this key row, or nil.
 func keyRefusal(row *EncryptionKey, key *seal.Key) error {
 	switch {
@@ -85,8 +91,8 @@ func keyRefusal(row *EncryptionKey, key *seal.Key) error {
 	case key == nil:
 		return refusal("No encryption key. This database was encrypted with key %s. Set SHELLY_SECURITY_ENCRYPTION_KEY "+
 			"or SHELLY_SECURITY_ENCRYPTION_KEY_FILE to that key. If it is lost, set a new key: the server then says how to go on.", row.KeyID)
-	// A key that opens the word under another id is the right one: a loss is not offered then.
-	case row.KeyID != key.ID() && !opensWord(row, key):
+	// A key that made the word under another id is the row's: a loss is not offered then.
+	case row.KeyID != key.ID() && !decryptsWord(row, key):
 		return refusal("This database was encrypted with key %[1]s, and the key that is set is %[2]s. Nothing was changed. "+
 			"Set the right key. To replace the key, also give the old one in SHELLY_SECURITY_ENCRYPTION_KEY_OLD. If the old key "+
 			"is lost, set SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:%[1]s: the stored passwords are then removed.", row.KeyID, key.ID())
@@ -141,9 +147,9 @@ func (w *keyWatch) atStart(db *gorm.DB) error {
 		return nil
 	}
 	why := keyRefusal(row, w.key)
-	// The old key opens the word under another id: what keyRefusal says of a lost key would take
-	// passwords that the old key opens.
-	if why != nil && w.old != nil && row.KeyID != w.old.ID() && opensWord(row, w.old) {
+	// A row that is damaged for the old key is damaged: what keyRefusal says of a lost key would take
+	// passwords that the old key may open.
+	if why != nil && w.old != nil && errors.Is(keyRefusal(row, w.old), errKeyRowDamaged) {
 		return errKeyRowDamaged
 	}
 	if why != nil || w.used {

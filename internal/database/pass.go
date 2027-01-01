@@ -81,7 +81,7 @@ func (w *keyWatch) due(table bool, row *EncryptionKey) *change {
 		return &change{old: w.old}
 	// Nothing is lost that the set key opens, and a set key whose own id the row names is not a lost
 	// one: such a row is damaged.
-	case w.lostID == row.KeyID && row.KeyID != w.key.ID() && !opensWord(row, w.key):
+	case w.lostID == row.KeyID && row.KeyID != w.key.ID() && !decryptsWord(row, w.key):
 		return &change{lost: row.KeyID}
 	}
 	return nil

@@ -296,8 +296,6 @@ func testEncryptionKey(t *testing.T, targets []upgradeTarget) {
 					// A writer keeps readers out only without the write-ahead log.
 					cfg.Options = map[string]string{"journal_mode": "DELETE", "busy_timeout": "50"}
 				}
-				serverRenewLimit = 200 * time.Millisecond
-				t.Cleanup(func() { serverRenewLimit = 2 * time.Second })
 				m, logged := loggedStart(t, withKey(cfg, keyA))
 				release := lockKeyRow(t, cfg)
 				require.Eventually(t, func() bool { return bytes.Contains([]byte(logged()), []byte("Failed to read the encryption key row")) },

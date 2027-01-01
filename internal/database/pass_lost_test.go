@@ -158,6 +158,45 @@ func testPassLost(t *testing.T, target upgradeTarget, keyA, keyC *seal.Key) {
 		assert.Equal(t, "00000000", keyRow(t, cfg).KeyID)
 	})
 
+	// A word that is damaged under the id of a key that is there is a damaged row, never a lost key.
+	t.Run("a damaged word", func(t *testing.T) {
+		keyB := passKey(t, 'b')
+		other := strings.Trim(string(keyC.Seal([]byte("made-up-word"))), `"`)
+		for name, c := range map[string]struct {
+			word     string
+			settings func(cfg provider.DatabaseConfig) provider.DatabaseConfig
+		}{
+			"the id of the old key": {"enc:v1:AAAA", func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
+				return keyed(cfg, keyC, keyA, "")
+			}},
+			"the set key opens another text": {other, func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
+				return keyed(cfg, keyC, nil, "")
+			}},
+			"the old key opens another text": {other, func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
+				return keyed(cfg, keyB, keyC, "")
+			}},
+			"and the key of the row is named lost": {other, func(cfg provider.DatabaseConfig) provider.DatabaseConfig {
+				return keyed(cfg, keyC, nil, keyA.ID())
+			}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				cfg, columns := filled(t, target)
+				started(t, keyed(cfg, keyA, nil, ""))
+				db := openTarget(t, cfg)
+				require.NoError(t, db.Exec("UPDATE encryption_key SET word = ?", c.word).Error)
+				closeTarget(t, db)
+				before := stored(t, cfg, columns)
+
+				_, _, err := start(t, c.settings(cfg))
+
+				if assert.ErrorContains(t, err, "The encryption key row of this database is damaged. Nothing was changed.") {
+					assert.NotContains(t, err.Error(), "lost")
+				}
+				assert.Equal(t, before, stored(t, cfg, columns))
+			})
+		}
+	})
+
 	if target.name != "sqlite" {
 		t.Run("a server that runs", func(t *testing.T) {
 			cfg, columns := filled(t, target)
