@@ -85,8 +85,8 @@ func decryptsWord(row *EncryptionKey, key *seal.Key) bool {
 // keyRefusal is why a server with key, which can be nil, may not use a database with this key row, or nil.
 func keyRefusal(row *EncryptionKey, key *seal.Key) error {
 	switch {
-	// The id is printed, so text of another shape is not.
-	case !keyIDForm.MatchString(row.KeyID):
+	// The id is printed, so text of another shape is not. A word that no key made tells of no key.
+	case !keyIDForm.MatchString(row.KeyID) || !seal.Wellformed(row.Word):
 		return errKeyRowDamaged
 	case key == nil:
 		return refusal("No encryption key. This database was encrypted with key %s. Set SHELLY_SECURITY_ENCRYPTION_KEY "+
@@ -146,17 +146,21 @@ func (w *keyWatch) atStart(db *gorm.DB) error {
 	case row == nil:
 		return nil
 	}
-	why := keyRefusal(row, w.key)
-	// A row that is damaged for the old key is damaged: what keyRefusal says of a lost key would take
-	// passwords that the old key may open.
-	if why != nil && w.old != nil && errors.Is(keyRefusal(row, w.old), errKeyRowDamaged) {
-		return errKeyRowDamaged
-	}
-	if why != nil || w.used {
+	if why := w.refusal(row); why != nil || w.used {
 		return why
 	}
 	w.used = true
 	return seal.Use(db, w.key)
+}
+
+// refusal is keyRefusal for the set key. A row that is damaged for the old key is damaged: what is said of
+// a lost key would take passwords that the old key may open.
+func (w *keyWatch) refusal(row *EncryptionKey) error {
+	why := keyRefusal(row, w.key)
+	if why != nil && w.old != nil && errors.Is(keyRefusal(row, w.old), errKeyRowDamaged) {
+		return errKeyRowDamaged
+	}
+	return why
 }
 
 // atRenewal is why a running server has to stop, or nil. A database that does not answer changes nothing.
@@ -177,7 +181,7 @@ func (w *keyWatch) atRenewal(ctx context.Context, db *gorm.DB) error {
 	case row == nil:
 		return nil
 	}
-	if why := keyRefusal(row, w.key); why != nil || w.used {
+	if why := w.refusal(row); why != nil || w.used {
 		return why
 	}
 	return errEncryptedNow
