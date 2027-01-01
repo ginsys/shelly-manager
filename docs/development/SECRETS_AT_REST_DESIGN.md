@@ -165,7 +165,8 @@ small installation is not measured yet.
   does not open it. The pass reads values, not member names, and no other column.
 - **Way back:** an older version refuses this database. Going back means restoring a backup from before the
   upgrade into the older version, so make one. The server makes no readable copy.
-- **Backups** copy columns as stored, so they hold encrypted values.
+- **Backups** copy columns as stored, so they hold encrypted values, and the key row. A backup without passwords
+  holds neither.
 - **Restore.** On SQLite the whole file replaces the live one, key row included, so one preparation step sits
   inside `restore.Stage`; the page, the command and the restore Job all pass through it. PostgreSQL and MySQL run
   it on the unpacked copy.
