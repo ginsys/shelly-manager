@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/database/provider"
+	"github.com/ginsys/shelly-manager/internal/database/restore"
 )
 
 // The switch: a database gets its key table by an upgrade step, and the first start with a key encrypts
@@ -29,7 +30,7 @@ func TestSwitchProviders(t *testing.T) { testSwitch(t, serverUpgradeTargets()) }
 func testSwitch(t *testing.T, targets []upgradeTarget) {
 	keyA := passKey(t, 'a')
 	for _, target := range targets {
-		t.Run(target.name+"/a database of the last release", func(t *testing.T) {
+		t.Run(target.name+"/a database of v0.7.0-beta.0", func(t *testing.T) {
 			cfg := target.open(t)
 			releaseWithAWord(t, cfg)
 
@@ -39,6 +40,7 @@ func testSwitch(t *testing.T, targets []upgradeTarget) {
 			assert.Nil(t, keyRow(t, cfg))
 			db := openTarget(t, cfg)
 			assert.Equal(t, widest(t, db), sealedTypes(t, db))
+			assert.Equal(t, wordSettings, storedSettings(t, db), "without a key the value is as it was")
 			var oldest int
 			require.NoError(t, db.Raw("SELECT oldest_step FROM server_requirement WHERE id = 1").Scan(&oldest).Error)
 			assert.Equal(t, keyStep, oldest, "a server without the step does not join")
@@ -57,6 +59,9 @@ func testSwitch(t *testing.T, targets []upgradeTarget) {
 			assert.Equal(t, keyA.ID(), keyRow(t, cfg).KeyID)
 			assert.Zero(t, readableValues(t, cfg))
 			assert.NotContains(t, started(t, keyed(cfg, keyA, nil, "")), changingSaid)
+			db = openTarget(t, cfg)
+			defer closeTarget(t, db)
+			assert.Equal(t, wordSettings, string(keyA.OpenText([]byte(storedSettings(t, db)))), "the value is kept")
 		})
 
 		// A build from before the step made the sealed columns TEXT on MySQL, which a value of 60 KiB
@@ -132,8 +137,55 @@ func testSwitch(t *testing.T, targets []upgradeTarget) {
 			assert.Zero(t, readableValues(t, cfg))
 		})
 
-		// MySQL commits each ALTER on its own, so a step that is stopped between two runs again.
 		if target.name == "mysql" {
+			// With sql_quote_show_create off, SHOW CREATE TABLE gives the names bare.
+			t.Run("mysql/column names shown without quotes", func(t *testing.T) {
+				cfg := target.open(t)
+				require.NoError(t, openServer(t, cfg).Close())
+				db := openTarget(t, cfg)
+				beforeTheSwitch(t, db)
+				// A column whose name starts like a sealed one, and stands before it.
+				require.NoError(t, db.Exec("ALTER TABLE config_templates ADD COLUMN configx int FIRST").Error)
+				before := columnKeeps(t, db)
+				closeTarget(t, db)
+
+				bare := cfg
+				bare.DSN += "&sql_quote_show_create=0"
+				started(t, bare)
+				db = openTarget(t, cfg)
+				defer closeTarget(t, db)
+				assert.Equal(t, widest(t, db), sealedTypes(t, db))
+				assert.Equal(t, before, columnKeeps(t, db))
+				var other string
+				require.NoError(t, db.Raw("SELECT column_type FROM information_schema.columns WHERE table_schema = "+
+					"DATABASE() AND table_name = 'config_templates' AND column_name = 'configx'").Row().Scan(&other))
+				assert.Equal(t, "int", other)
+			})
+
+			// A step that cannot see all it has to widen is not recorded: it would never run again.
+			for name, missing := range map[string]string{
+				"a column": "ALTER TABLE config_templates DROP COLUMN config",
+				"a table":  "DROP TABLE config_histories",
+			} {
+				t.Run("mysql/"+name+" is missing", func(t *testing.T) {
+					cfg := target.open(t)
+					require.NoError(t, openServer(t, cfg).Close())
+					db := openTarget(t, cfg)
+					beforeTheSwitch(t, db)
+					require.NoError(t, db.Exec(missing).Error)
+					closeTarget(t, db)
+
+					_, _, err := start(t, cfg)
+					require.Error(t, err)
+					db = openTarget(t, cfg)
+					defer closeTarget(t, db)
+					var recorded int64
+					require.NoError(t, db.Table("schema_steps").Where("number = ?", keyStep).Count(&recorded).Error)
+					assert.Zero(t, recorded)
+				})
+			}
+
+			// MySQL commits each ALTER on its own, so a step that is stopped between two runs again.
 			t.Run("mysql/stopped between two tables", func(t *testing.T) {
 				cfg := target.open(t)
 				require.NoError(t, openServer(t, cfg).Close())
@@ -169,14 +221,73 @@ func testSwitch(t *testing.T, targets []upgradeTarget) {
 	}
 }
 
-// releaseWithAWord is a database of the last release with the made-up word as a password of a device.
+// wordSettings is the settings of a device that hold the made-up word as a password.
+const wordSettings = `{"wifi":{"password":"` + sealWord + `"}}`
+
+// releaseWithAWord is a database of v0.7.0-beta.0 with the made-up word as a password of a device.
 func releaseWithAWord(t *testing.T, cfg provider.DatabaseConfig) {
 	t.Helper()
 	makeReleaseDatabase(t, cfg)
 	db := openTarget(t, cfg)
 	defer closeTarget(t, db)
-	require.NoError(t, db.Exec("UPDATE devices SET settings = ? WHERE id = 1",
-		`{"wifi":{"password":"`+sealWord+`"}}`).Error)
+	require.NoError(t, db.Exec("UPDATE devices SET settings = ? WHERE id = 1", wordSettings).Error)
+}
+
+// storedSettings is what the row of that device holds.
+func storedSettings(t *testing.T, db *gorm.DB) (stored string) {
+	t.Helper()
+	require.NoError(t, db.Raw("SELECT settings FROM devices WHERE id = 1").Row().Scan(&stored))
+	return stored
+}
+
+// A start that cannot encrypt must not first shut out the server that holds the SQLite file.
+func TestSwitch_AnotherProgramHoldsTheFile(t *testing.T) {
+	keyA := passKey(t, 'a')
+	// held is a database that another program has open.
+	held := func(t *testing.T, cfg provider.DatabaseConfig) {
+		t.Helper()
+		release, err := restore.Lock(cfg.DSN, false)
+		require.NoError(t, err)
+		t.Cleanup(release)
+	}
+	before := func(t *testing.T) provider.DatabaseConfig {
+		t.Helper()
+		cfg := sqliteUpgradeTargets()[0].open(t)
+		releaseWithAWord(t, cfg)
+		held(t, cfg)
+		return cfg
+	}
+
+	t.Run("a server with a key changes nothing", func(t *testing.T) {
+		cfg := before(t)
+		_, _, err := start(t, keyed(cfg, keyA, nil, ""))
+		assert.ErrorContains(t, err, "Another program has this database open")
+		db := openTarget(t, cfg)
+		defer closeTarget(t, db)
+		assert.False(t, db.Migrator().HasTable("server_requirement"), "a step ran")
+		assert.False(t, db.Migrator().HasTable("encryption_key"))
+	})
+	t.Run("a server without a key starts", func(t *testing.T) {
+		assertEveryStepRecordedOnce(t, func() provider.DatabaseConfig {
+			cfg := before(t)
+			started(t, cfg)
+			return cfg
+		}())
+	})
+	t.Run("a command with a key runs", func(t *testing.T) {
+		cfg := before(t)
+		m, err := NewManagerKeepingRestore(keyed(cfg, keyA, nil, ""), testLogger(t))
+		require.NoError(t, err)
+		require.NoError(t, m.Close())
+		assertEveryStepRecordedOnce(t, cfg)
+	})
+	t.Run("a server of an up-to-date database starts", func(t *testing.T) {
+		cfg := sqliteUpgradeTargets()[0].open(t)
+		releaseWithAWord(t, cfg)
+		started(t, keyed(cfg, keyA, nil, ""))
+		held(t, cfg)
+		started(t, keyed(cfg, keyA, nil, ""))
+	})
 }
 
 // readableValues counts the sealed columns and stored files that hold the made-up word.

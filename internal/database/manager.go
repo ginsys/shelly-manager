@@ -225,6 +225,10 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 		switch {
 		case state.due && !lock.exclusive():
 			return nil, lock.busy()
+		// The step that makes the table shuts older servers out: it does not run where the pass cannot.
+		case server && config.Key != nil && !state.table && !lock.exclusive() &&
+			stepsPending(dbProvider.GetDB(), []upgradeStep{{number: keyStep}}):
+			return nil, lock.busy()
 		// Without the table an upgrade step can still make it, and the pass is then due.
 		case !state.due && !state.owed && (state.table || !stepsPending(dbProvider.GetDB(), steps)):
 			if err = lock.share(); err != nil {

@@ -103,8 +103,6 @@ func testLostPlaces(t *testing.T, config func(t *testing.T) provider.DatabaseCon
 		require.NoError(t, err)
 		plain := openImportManager(t, cfg)
 		lostInstallation().seedInto(t, plain.GetDB())
-		// A database encrypts once it has the table of its key, which no start makes yet.
-		require.NoError(t, plain.GetDB().AutoMigrate(&database.EncryptionKey{}))
 		require.NoError(t, plain.Close())
 		cfg.Key = old
 		require.NoError(t, openImportManager(t, cfg).Close())

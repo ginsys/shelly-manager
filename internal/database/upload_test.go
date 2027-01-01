@@ -73,6 +73,8 @@ func TestOpenUpload(t *testing.T) {
 		"the record of the steps is not whole": {[]string{"ALTER TABLE schema_steps DROP COLUMN finished_at"}, ErrNotWholeBackup},
 		"a table is missing":                   {[]string{"DROP TABLE config_templates"}, ErrNotWholeBackup},
 		"no list of servers":                   {[]string{"DROP TABLE server_requirement"}, ErrNotWholeBackup},
+		"no table of the key":                  {[]string{"DROP TABLE encryption_key"}, ErrNotWholeBackup},
+		"a column of the key table is missing": {[]string{"ALTER TABLE encryption_key DROP COLUMN word"}, ErrNotWholeBackup},
 		"a trigger":                            {[]string{"CREATE TRIGGER t AFTER INSERT ON devices BEGIN DELETE FROM config_templates; END"}, ErrForeignObject},
 		"a view":                               {[]string{"CREATE VIEW v AS SELECT 1"}, ErrForeignObject},
 		"a virtual table":                      {[]string{"CREATE VIRTUAL TABLE v USING fts5(a)"}, ErrForeignObject},

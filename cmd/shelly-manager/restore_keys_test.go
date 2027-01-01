@@ -39,7 +39,7 @@ func commandKey(t *testing.T, fill byte) (*seal.Key, string) {
 }
 
 // keyedDatabase makes a database that holds one device with a password, encrypted under key, or
-// readable and with no key table where key is nil.
+// readable and with no key row where key is nil.
 func keyedDatabase(t *testing.T, path string, key *seal.Key) {
 	t.Helper()
 	logger, err := logging.New(logging.Config{Level: "error", Format: "text"})

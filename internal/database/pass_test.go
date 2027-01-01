@@ -485,7 +485,7 @@ func testPass(t *testing.T, targets []upgradeTarget) {
 				assert.ErrorIs(t, err, restore.ErrLocked, "an open database holds the shared lock")
 				require.NoError(t, m.Close())
 
-				// No table yet and a step to run: the step of a later change makes it, and the pass is then due.
+				// No table yet and a step to run: that step makes it, and the pass is then due.
 				during = nil
 				cfg = target.open(t)
 				setHook(t, "locked", func(*gorm.DB) { during = append(during, shared(cfg)) })

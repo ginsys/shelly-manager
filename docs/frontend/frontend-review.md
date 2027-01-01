@@ -187,8 +187,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
 ## 5. Features whose state is not obvious
 
 - **Passwords to enter again** (`components/devices/PasswordsToEnter.vue`, `api/passwords.ts`) stands on the
-  Devices page only while `GET /api/v1/passwords-to-enter` names a place, and links each line to the page where
-  the value is typed. The same component shows one line while the answer's `stored_readable` is true.
+  Devices page while `GET /api/v1/passwords-to-enter` names a place or says `stored_readable`. It links each
+  place to the page where the value is typed, and shows one line while passwords are stored readable.
   The Settings tab, the template page and the channel form read the same list
   (`composables/useLostFields.ts`) and show such a value as not saved.
 

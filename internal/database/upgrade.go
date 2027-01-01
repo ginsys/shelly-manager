@@ -107,7 +107,7 @@ var upgradeSteps = func() []upgradeStep {
 			"provisioning_session_devices.reserve_since",
 		}},
 		{number: keyStep, name: "stored passwords may be encrypted", needs: keyStep, run: createKeyTable,
-			adds: []string{"encryption_key"}},
+			adds: []string{"encryption_key.id", "encryption_key.key_id", "encryption_key.word", "encryption_key.cleanup_owed"}},
 	}
 }
 
@@ -216,7 +216,7 @@ func createBaseSchema(db *gorm.DB, logger *logging.Logger) error {
 	}
 	// AutoMigrate would widen the sealed columns one by one, and drop their collation.
 	if db.Name() == "mysql" {
-		if err := provider.SealOperationError(widenSealedColumns(db)); err != nil {
+		if err := provider.SealOperationError(widenSealedColumns(db, false)); err != nil {
 			return fmt.Errorf("failed to widen the password columns: %w", err)
 		}
 	}
