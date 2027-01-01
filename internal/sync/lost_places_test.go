@@ -50,10 +50,10 @@ func lostInstallation() *madeUp {
 
 func wantedPlaces() []LostPlace {
 	return []LostPlace{
+		{Kind: "device_login", ID: 2, Name: "hall (192.0.2.2)", Missing: []string{"login password"}},
 		{Kind: "device_login", ID: 1, Name: "Kitchen plug (AA0000000001)", Missing: []string{"login password"}},
 		{Kind: "device_settings", ID: 1, Name: "Kitchen plug (AA0000000001)", Missing: []string{
 			"MQTT password", "MQTT user name", "Wi-Fi password", "access point password", "action address"}},
-		{Kind: "device_login", ID: 2, Name: "hall (192.0.2.2)", Missing: []string{"login password"}},
 		{Kind: "template", ID: 1, Name: "Plug default", Missing: []string{"Wi-Fi password", "login password"}},
 		{Kind: "channel", ID: 2, Name: "Mail", Missing: []string{"address"}},
 		{Kind: "channel", ID: 1, Name: "Ops", Missing: []string{"address", "request headers", "signing secret"}},
@@ -125,6 +125,43 @@ func TestLostPlaces(t *testing.T) {
 	testLostPlaces(t, func(t *testing.T) provider.DatabaseConfig {
 		return provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "shelly.db")}
 	})
+}
+
+// The order is the same on every database: by the name a person reads, without regard to capitals.
+func TestLostPlaces_Order(t *testing.T) {
+	db := openImportManager(t, provider.DatabaseConfig{
+		Provider: "sqlite", DSN: filepath.Join(t.TempDir(), "shelly.db")}).GetDB()
+	(&madeUp{
+		devices: []database.Device{
+			{MAC: "AA0000000001", IP: "192.0.2.1", Name: "beta"},
+			{MAC: "AA0000000002", IP: "192.0.2.2", Name: "Gamma"},
+			{IP: "192.0.2.3"},
+			{MAC: "AA0000000004", IP: "192.0.2.4", Name: "alpha"},
+		},
+		templates: []configuration.ConfigTemplate{
+			{Name: "plugs", Scope: "global", Config: json.RawMessage(`{}`)},
+			{Name: "Lamps", Scope: "global", Config: json.RawMessage(`{}`)},
+		},
+		// Two names that differ in capitals only stand by id.
+		channels: []notification.NotificationChannel{
+			{Name: "ops", Type: "webhook", Config: json.RawMessage(`{}`)},
+			{Name: "Ops", Type: "webhook", Config: json.RawMessage(`{}`)},
+			{Name: "alerts", Type: "webhook", Config: json.RawMessage(`{}`)},
+		},
+	}).seedInto(t, db)
+	require.NoError(t, db.Exec(`UPDATE devices SET settings = '{"auth_pass":"enc:lost"}'`).Error)
+	require.NoError(t, db.Exec(`UPDATE notification_channels SET config = '{"url":"enc:lost"}'`).Error)
+	require.NoError(t, db.Exec(`UPDATE config_templates SET config = '{"auth":{"pass":"enc:lost"}}'`).Error)
+
+	places, err := LostPlaces(context.Background(), db)
+
+	require.NoError(t, err)
+	var names []string
+	for _, place := range places {
+		names = append(names, place.Name)
+	}
+	assert.Equal(t, []string{"192.0.2.3", "alpha (AA0000000004)", "beta (AA0000000001)", "Gamma (AA0000000002)",
+		"Lamps", "plugs", "alerts", "ops", "Ops"}, names)
 }
 
 func TestLostPlacesProviders(t *testing.T) {
