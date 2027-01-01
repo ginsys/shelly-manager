@@ -180,10 +180,10 @@ func (k *keeper) elsewhere() (bool, error) {
 	}
 	here, there := map[string]string{}, map[string]string{}
 	for _, r := range saved[0] {
-		destinations(here, "template "+cell(r, "name"), "config_templates", r, true)
+		destinations(here, fmt.Sprint("template ", r["id"], " ", cell(r, "name")), "config_templates", r, true)
 	}
 	for _, r := range held[0] {
-		destinations(there, "template "+cell(r, "name"), "config_templates", r, false)
+		destinations(there, fmt.Sprint("template ", r["id"], " ", cell(r, "name")), "config_templates", r, false)
 	}
 	for _, device := range held[1] {
 		key := fmt.Sprint("device ", device["id"])
