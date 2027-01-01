@@ -187,7 +187,12 @@ export interface RestorePreview {
   content?: { devices: number; templates: number; devices_only_here: number; devices_only_in_file: number }
   // For a file without passwords: what is not saved here either, one line each.
   need_password?: string[]
+  // The id of the key the file's passwords are encrypted with, where that is not the server's key.
+  other_key?: string
 }
+
+// What a restore of a backup of another key needs: that key, or the word that its passwords are dropped.
+export type RestoreChoice = { old_key: string } | { without_passwords: true }
 
 export async function previewRestore(backupId: string): Promise<RestorePreview> {
   let res
@@ -215,9 +220,9 @@ async function restoreFailure(e: any, fallback: string): Promise<Error & { statu
 }
 
 // Answers with what will need a password after the restore.
-export async function stageRestore(backupId: string): Promise<string[]> {
+export async function stageRestore(backupId: string, choice?: RestoreChoice): Promise<string[]> {
   try {
-    const res = await api.post<APIResponse<{ need_password?: string[] }>>('/import/restore', { backup_id: backupId })
+    const res = await api.post<APIResponse<{ need_password?: string[] }>>('/import/restore', { backup_id: backupId, ...choice })
     return res.data?.data?.need_password ?? []
   } catch (e: any) {
     const err = await restoreFailure(e, 'Failed to stage the restore')
@@ -230,11 +235,11 @@ export async function stageRestore(backupId: string): Promise<string[]> {
 }
 
 // The answer comes when the backup is in place, and names the copy of what was there before.
-export async function putBack(backupId: string): Promise<{ keptAs: string; needPassword: string[] }> {
+export async function putBack(backupId: string, choice?: RestoreChoice): Promise<{ keptAs: string; needPassword: string[] }> {
   try {
     const res = await api.post<APIResponse<{ applies: string; kept_as: string; need_password?: string[] }>>(
       '/import/restore',
-      { backup_id: backupId },
+      { backup_id: backupId, ...choice },
       { timeout: BACKUP_TIMEOUT },
     )
     // Any other answer, a staged one or a proxy's page, does not say that the backup is in place.
