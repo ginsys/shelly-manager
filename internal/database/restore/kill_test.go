@@ -87,6 +87,34 @@ func TestKilledRunThatChangesTheBytesKeepsTheOriginal(t *testing.T) {
 	}
 }
 
+// A repeat stages nothing. Killed with other bytes staged, the next start would put them over the kept
+// original. A record that cannot be read stops the run, because the run could be such a repeat.
+func TestARepeatStagesNothing(t *testing.T) {
+	r := newRig(t)
+	backup := r.backup(t, "b.sqlite", "new-1")
+	kept := 0
+	run := func() (bool, error) {
+		return Now(context.Background(), r.live, backup, "b", "", testLogger(t), func(ctx context.Context, path string) error {
+			kept++
+			return otherBytes(ctx, path)
+		})
+	}
+	already, err := run()
+	require.NoError(t, err)
+	require.False(t, already)
+
+	already, err = run()
+	require.NoError(t, err)
+	assert.True(t, already)
+	assert.Equal(t, 1, kept, "the repeat prepared a file to stage")
+
+	require.NoError(t, os.WriteFile(filepath.Join(Dir(r.live), appliedName), []byte("{"), 0o600))
+	_, err = run()
+	require.ErrorContains(t, err, "nothing was replaced")
+	assert.Equal(t, 1, kept)
+	assert.Equal(t, []string{"old-1", "old-2"}, readNames(t, r.live+".pre-restore"))
+}
+
 // killedRun restores the rig's backup "b.sqlite" in a process of its own that is killed at step.
 func killedRun(t *testing.T, r *rig, step string) {
 	t.Helper()
