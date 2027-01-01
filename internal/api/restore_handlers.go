@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 
+	"gorm.io/gorm"
+
 	apiresp "github.com/ginsys/shelly-manager/internal/api/response"
 	"github.com/ginsys/shelly-manager/internal/database"
 	"github.com/ginsys/shelly-manager/internal/database/provider"
@@ -14,8 +16,10 @@ import (
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
-// SetRestoreDatabase tells the restore routes which database a restore replaces.
+// SetRestoreDatabase tells the restore routes which database a restore replaces, and the key of this
+// server.
 func (ih *ImportHandlers) SetRestoreDatabase(cfg provider.DatabaseConfig) {
+	ih.key = cfg.Key
 	ih.restoreLive, _ = database.RestoreTarget(cfg)
 	// A SQLite database without a file takes no live put back either. The name is read as the factory does.
 	name := strings.ToLower(strings.TrimSpace(cfg.Provider))
@@ -48,31 +52,43 @@ func (ih *ImportHandlers) StageRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	rw := apiresp.NewResponseWriter(ih.logger)
 
+	// The old key is a secret: it goes into no log, answer or record.
 	var requestBody struct {
-		BackupID string `json:"backup_id"`
-		DryRun   bool   `json:"dry_run"`
+		BackupID         string `json:"backup_id"`
+		DryRun           bool   `json:"dry_run"`
+		OldKey           string `json:"old_key"`
+		WithoutPasswords bool   `json:"without_passwords"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&requestBody); err != nil {
-		rw.WriteValidationError(w, r, "Invalid request body: only backup_id and dry_run are accepted")
+		rw.WriteValidationError(w, r, "Invalid request body: only backup_id, dry_run, old_key and without_passwords are accepted")
 		return
 	}
 	if requestBody.BackupID == "" {
 		rw.WriteValidationError(w, r, "backup_id is required")
 		return
 	}
+	given := database.RestoreKeys{Old: database.Secret(requestBody.OldKey), Without: requestBody.WithoutPasswords}
 
 	if ih.putsBackLive() {
-		ih.putBackNow(w, r, requestBody.BackupID, requestBody.DryRun)
+		ih.putBackNow(w, r, requestBody.BackupID, requestBody.DryRun, given)
 		return
 	}
 	rec, path, ok := ih.storedBackup(w, r, requestBody.BackupID, "Restore")
 	if !ok {
 		return
 	}
+	keys, err := ih.restoreKeys(r.Context(), given)
+	if err != nil {
+		ih.logger.Error("Restore: staging failed", "export_id", rec.ExportID, "error", err)
+		rw.WriteInternalError(w, r, err)
+		return
+	}
 	need := []string{}
-	err := restore.Stage(r.Context(), ih.restoreLive, path, rec.ExportID, requestBody.DryRun, ih.keepSaved(&need))
+	// The passwords saved here go in first: the key step encrypts what the file then holds.
+	err = restore.Stage(r.Context(), ih.restoreLive, path, rec.ExportID, requestBody.DryRun, ih.keepSaved(&need),
+		func(ctx context.Context, unpacked string) error { return keys.PrepareFile(ctx, unpacked, ih.logger) })
 	var refused *restore.CheckError
 	if errors.As(err, &refused) {
 		ih.logger.Warn("Restore: backup refused", "export_id", rec.ExportID, "reason", refused.Reason)
@@ -100,11 +116,22 @@ func (ih *ImportHandlers) StageRestore(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// restoreKeys is what a restore knows of the keys: what the person gave, and this server's.
+func (ih *ImportHandlers) restoreKeys(ctx context.Context, given database.RestoreKeys) (database.RestoreKeys, error) {
+	var live *gorm.DB
+	if ih.live != nil {
+		live = ih.live.db
+	}
+	keys, err := database.ServerKeys(ctx, live, ih.key)
+	keys.Old, keys.Without = given.Old, given.Without
+	return keys, err
+}
+
 // keepSaved gives a backup without passwords, as it is staged, the ones saved now, and adds to need the
 // places that stay without one.
 func (ih *ImportHandlers) keepSaved(need *[]string) restore.Keep {
 	return func(ctx context.Context, unpacked string) error {
-		names, err := sync.KeepPasswordsFromFile(ctx, ih.restoreLive, unpacked)
+		names, err := sync.KeepPasswordsFromFile(ctx, ih.restoreLive, unpacked, ih.key)
 		*need = append(*need, names...)
 		return err
 	}

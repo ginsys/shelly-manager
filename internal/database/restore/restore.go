@@ -134,7 +134,7 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool, 
 	staged := filepath.Join(dir, stagedName)
 	tmp := filepath.Join(dir, stagedName+".tmp")
 	// A killed run leaves these; they are not free space until they are gone.
-	_ = os.Remove(tmp)
+	removeUnpacked(dir)
 	old, oldErr := readPending(dir)
 	if old == nil && oldErr == nil {
 		_ = os.Remove(staged)
@@ -159,7 +159,7 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool, 
 		return fmt.Errorf("create the restore directory: %w", err)
 	}
 	defer func() {
-		_ = os.Remove(tmp)
+		removeUnpacked(dir)
 		if !dirExisted {
 			_ = os.Remove(dir) // only succeeds while empty
 		}
@@ -198,6 +198,14 @@ func Stage(ctx context.Context, live, backupPath, backupID string, dryRun bool, 
 		return fmt.Errorf("record the pending restore: %w", err)
 	}
 	return nil
+}
+
+// removeUnpacked removes the unpacked copy of a backup that is being checked, with what lies beside
+// it: a Keep that writes to it can leave a journal, and a readable backup holds passwords.
+func removeUnpacked(dir string) {
+	for _, side := range []string{"", "-wal", "-shm", "-journal", ".lock"} {
+		_ = os.Remove(filepath.Join(dir, stagedName+".tmp"+side))
+	}
 }
 
 // Pending returns the staged restore, or nil when there is none.
@@ -241,6 +249,7 @@ func ApplyPending(live string, logger *logging.Logger) bool {
 	defer mu.Unlock()
 
 	dir := Dir(live)
+	removeUnpacked(dir)
 	p, err := readPending(dir)
 	if err != nil {
 		logger.Error("Restore not applied: the pending marker is unreadable", "error", err)

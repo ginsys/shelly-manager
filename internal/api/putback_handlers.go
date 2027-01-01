@@ -207,7 +207,26 @@ func (ih *ImportHandlers) previewLive(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 	defer func() { _ = file.Close() }()
-	need, err := sync.KeepPasswords(r.Context(), ih.live.db, file.GetDB())
+	keys, err := ih.restoreKeys(r.Context(), database.RestoreKeys{})
+	if err != nil {
+		ih.writePutBackError(w, r, err)
+		return
+	}
+	other, err := keys.OtherKeyOf(r.Context(), file.GetDB())
+	var damaged *restore.CheckError
+	if errors.As(err, &damaged) {
+		answer["errors"] = []string{damaged.Reason}
+		apiresp.NewResponseWriter(ih.logger).WriteSuccess(w, r, answer)
+		return
+	}
+	if err != nil {
+		ih.writePutBackError(w, r, err)
+		return
+	}
+	if other != "" {
+		answer["other_key"] = other
+	}
+	need, err := sync.KeepPasswords(r.Context(), ih.live.db, file.GetDB(), ih.key)
 	if err != nil {
 		ih.writePutBackError(w, r, err)
 		return
@@ -223,7 +242,8 @@ func (ih *ImportHandlers) previewLive(w http.ResponseWriter, r *http.Request, ba
 }
 
 // putBackNow puts a stored backup back while the server runs.
-func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, backupID string, dryRun bool) {
+func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, backupID string, dryRun bool,
+	given database.RestoreKeys) {
 	// A browser that gives up does not stop the work half way through its steps.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), putBackLimit)
 	defer cancel()
@@ -265,8 +285,34 @@ func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, bac
 		return
 	}
 	defer func() { _ = file.Close() }()
+	keys, err := ih.restoreKeys(ctx, given)
+	if err != nil {
+		ih.writePutBackError(w, r, err)
+		return
+	}
+	// A file with passwords gets the key of this server before the gate closes, which can take long. One
+	// without passwords gets the saved ones first, which are read behind the closed gate.
+	without, err := database.HoldsNoPasswords(file.GetDB())
+	if err != nil {
+		ih.writePutBackError(w, r, err)
+		return
+	}
+	prepare := func() error { return ih.prepareOpened(ctx, keys, file.GetDB()) }
+	if !without {
+		if err = prepare(); err != nil {
+			if !dryRun {
+				result = howItEnded(rec, "", err)
+			}
+			ih.writePutBackError(w, r, err)
+			return
+		}
+		prepare = func() error { return nil }
+	}
 	if dryRun {
-		need, kept := sync.KeepPasswords(ctx, ih.live.db, file.GetDB())
+		need, kept := sync.KeepPasswords(ctx, ih.live.db, file.GetDB(), ih.key)
+		if kept == nil {
+			kept = prepare()
+		}
 		if kept != nil {
 			ih.writePutBackError(w, r, kept)
 			return
@@ -276,7 +322,7 @@ func (ih *ImportHandlers) putBackNow(w http.ResponseWriter, r *http.Request, bac
 		return
 	}
 
-	keptAs, need, err := ih.replace(ctx, r, rec, file.GetDB())
+	keptAs, need, err := ih.replace(ctx, r, rec, file.GetDB(), prepare)
 	result = howItEnded(rec, keptAs, err)
 	if err != nil {
 		ih.writePutBackError(w, r, err)
@@ -308,10 +354,21 @@ func howItEnded(rec *database.ExportHistory, keptAs string, err error) *putBackR
 	return ended
 }
 
+// prepareOpened gives the opened file the key of this server. A reason not to is one for the page.
+func (ih *ImportHandlers) prepareOpened(ctx context.Context, keys database.RestoreKeys, file *gorm.DB) error {
+	err := keys.PrepareOpened(ctx, file)
+	var no *restore.CheckError
+	if errors.As(err, &no) {
+		return &refusal{http.StatusUnprocessableEntity, no.Reason}
+	}
+	return err
+}
+
 // replace closes the gate, keeps a backup of what is there, and puts the opened file back. It returns
-// the name of the backup it kept, and what needs a password after a backup without them.
-func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *database.ExportHistory, file *gorm.DB) (
-	string, []string, error) {
+// the name of the backup it kept, and what needs a password after a backup without them. prepare is what
+// is left to do to the file once the saved passwords are in it.
+func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *database.ExportHistory, file *gorm.DB,
+	prepare func() error) (string, []string, error) {
 	waiting, cancel := context.WithTimeout(ctx, gateWait)
 	defer cancel()
 	open, err := ih.live.gate.Close(waiting)
@@ -352,7 +409,10 @@ func (ih *ImportHandlers) replace(ctx context.Context, r *http.Request, rec *dat
 
 	// The passwords saved now: read behind the closed gate, so that none can change before the rows
 	// do. Before the copy of what is there, so that a failed read leaves none.
-	need, err := sync.KeepPasswords(ctx, ih.live.db, file)
+	need, err := sync.KeepPasswords(ctx, ih.live.db, file, ih.key)
+	if err == nil {
+		err = prepare()
+	}
 	if err != nil {
 		return "", nil, err
 	}

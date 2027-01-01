@@ -170,6 +170,17 @@ small installation is not measured yet.
 - **Restore.** On SQLite the whole file replaces the live one, key row included, so one preparation step sits
   inside `restore.Stage`; the page, the command and the restore Job all pass through it. PostgreSQL and MySQL run
   it on the unpacked copy.
+  - The step changes a backup only on a database with the key table. The check on the Backups page and
+    the upload say `other_key`; they do not prepare. The restore request takes `old_key` or
+    `without_passwords`.
+  - A restore without the passwords does not name the places that need one typed again; the screens
+    of step 5 list them.
+  - A saved value that the server's key does not open is no password to keep: the place is named.
+  - Where the key is replaced between staging and the next start, a start with the old key in
+    `..._OLD` applies the restore. A start with the new key alone refuses and rolls nothing back: the
+    restored database is live and the previous one lies beside it.
+  - On PostgreSQL and MySQL the private copy is upgraded as it is opened, before its key is checked.
+  - The restore command takes no key yet: it refuses on an encrypted database.
 - **Stored export files** are encrypted whole, except a backup that this server wrote itself, which is encrypted
   inside. The new column says which, and only the server's own backup code sets it. Files stored before the
   upgrade are encrypted whole, so without the key they are gone with everything in them. The new column and the

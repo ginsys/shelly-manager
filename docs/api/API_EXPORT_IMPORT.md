@@ -128,7 +128,7 @@ desired configuration.
   `{"backup_id": "<export id>", "dry_run": false}`. Like the check above it takes no path, and
   `dry_run` is read from this body field only. The server unpacks a `.sqlite.gz` or `.sqlite.zip`
   backup into a staging directory beside the database, checks the SQLite header, runs
-  `PRAGMA integrity_check` and looks for the `devices` table, then answers `202` "applies at the
+  `PRAGMA integrity_check` and looks for the `devices` table (for the keys see below), then answers `202` "applies at the
   next start". It never replaces the live database while the server runs; the operator restarts
   the server (in Kubernetes, restart the pod). A dry run runs the same checks, stages nothing
   and answers `200`. Both answers hold `need_password`, one line per device, template or channel
@@ -138,6 +138,16 @@ desired configuration.
   `GET /api/v1/import/restore` answers `{pending, last_result}`: the staged backup, and what
   the last start did with one (`applied`, or `failed` with the reason). `DELETE
   /api/v1/import/restore` cancels a staged restore (`204`, or `404` when none is staged).
+- Passwords and keys. This counts only on a database with the key table, which no version makes
+  yet; on any other, a backup is restored as it is. Restored passwords are under the key of this
+  server:
+  - a readable backup is encrypted, and one of this server's key is taken as it is;
+  - the upload and the preview answer `other_key`, the id of the backup's key, where it is another;
+  - such a backup needs `"old_key"` in the restore request, the other server's key as it was set
+    there, or `"without_passwords": true`, which marks what was encrypted as lost. The old key is
+    used in memory only: it is not stored and not logged;
+  - the answer is `422` with the reason for a wrong or missing old key, for a server without a key,
+    and for a readable or other-key backup from a newer version. Nothing is changed then.
 - Restore with PostgreSQL or MySQL: the same `POST` puts the stored backup back at once, while the
   server runs. It first keeps a new backup of what is there, then replaces every table in one
   transaction, except the export history with its stored files, the setup of new devices with what

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/base64"
 	"errors"
 	"regexp"
 	"strings"
@@ -17,16 +16,9 @@ var lostKey = regexp.MustCompile(`^lost:[0-9a-f]{8}$`)
 // value.
 func (c *Config) ValidateEncryptionKeys() error {
 	const how = " is not 32 random bytes in base64: make one with openssl rand -base64 32"
-	read := func(value string) (*seal.Key, error) {
-		raw, err := base64.StdEncoding.DecodeString(value)
-		if err != nil {
-			return nil, err
-		}
-		return seal.NewKey(raw)
-	}
 	c.encryptionKey, c.oldKey, c.lostKeyID = nil, nil, ""
 	if value := c.Security.EncryptionKey; value != "" {
-		key, err := read(value)
+		key, err := seal.ParseKey(value)
 		if err != nil {
 			return errors.New("security.encryption_key" + how)
 		}
@@ -36,7 +28,7 @@ func (c *Config) ValidateEncryptionKeys() error {
 	case lostKey.MatchString(old):
 		c.lostKeyID = strings.TrimPrefix(old, "lost:")
 	case old != "":
-		key, err := read(old)
+		key, err := seal.ParseKey(old)
 		if err != nil {
 			return errors.New("security.encryption_key_old" + how)
 		}
