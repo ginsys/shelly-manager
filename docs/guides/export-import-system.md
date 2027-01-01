@@ -24,13 +24,16 @@ restore it:
   address;
 - the passwords of a template or notification channel of the same name;
 - only where the server, user name and network beside a password read as saved, with the port and the
-  certificate settings of a server, so that no password goes to another server than the one it was
-  saved for;
+  certificate settings of a server; this is a check, not a guarantee, that a password stays with its
+  server;
 - if a server, user name, network, variable or the use of a template changed since the backup,
   passwords in templates are not kept and are named. The same goes for a password in a device's
   configuration that stands without a server or network of its own. A device's own login and the
   addresses of actions are still kept. A user name with an `@` is not in the file, so a change of it is
   not seen.
+
+These checks are made for a file that Shelly Manager wrote and nobody changed. A changed file can
+name other servers, so restore only a file you trust.
 
 What stays without a password is named before you say yes, and again in the answer (`need_password`),
 for example `Device kitchen (AA0000000001): login password`. Nothing is sent with a missing password:
