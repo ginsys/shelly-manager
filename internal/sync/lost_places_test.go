@@ -62,6 +62,8 @@ func testLostPlaces(t *testing.T, config func(t *testing.T) provider.DatabaseCon
 	t.Run("nothing lost", func(t *testing.T) {
 		db := openImportManager(t, config(t)).GetDB()
 		lostInstallation().seedInto(t, db)
+		// A column that is empty or no JSON holds no mark, so it is no place.
+		require.NoError(t, db.Exec("UPDATE devices SET settings = 'not JSON', overrides = '' WHERE id = 2").Error)
 
 		places, err := LostPlaces(ctx, db)
 
@@ -70,7 +72,11 @@ func testLostPlaces(t *testing.T, config func(t *testing.T) provider.DatabaseCon
 		assert.Empty(t, places)
 	})
 	t.Run("restored without passwords", func(t *testing.T) {
-		db := openImportManager(t, config(t)).GetDB()
+		cfg := config(t)
+		if cfg.Provider != "sqlite" {
+			t.Skip("passwords are removed from a SQLite backup file only")
+		}
+		db := openImportManager(t, cfg).GetDB()
 		lostInstallation().seedInto(t, db)
 		require.NoError(t, database.RemovePasswords(ctx, db))
 

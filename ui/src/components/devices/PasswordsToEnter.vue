@@ -32,7 +32,8 @@ async function read() {
 function pageOf({ kind, id }: LostPlace): string {
   if (kind === 'template') return `/templates/${id}`
   if (kind === 'channel') return `/notifications/channels/${id}`
-  return kind === 'device_settings' ? `/devices/${id}/settings` : `/devices/${id}`
+  // The device page keeps its login card closed unless the address asks for it.
+  return kind === 'device_settings' ? `/devices/${id}/settings` : `/devices/${id}?login`
 }
 
 function lineOf({ kind, name, missing }: LostPlace): string {

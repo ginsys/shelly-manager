@@ -40,7 +40,7 @@ describe('PasswordsToEnter', () => {
     expect(wrapper.text()).toContain('Passwords to enter again')
     expect(wrapper.text()).toContain('These are not saved here. Type each one again.')
     expect(wrapper.findAll('[data-to]').map((l) => [l.text(), l.attributes('data-to')])).toEqual([
-      ['Device Kitchen plug: login password', '/devices/7'],
+      ['Device Kitchen plug: login password', '/devices/7?login'],
       ['Device Kitchen plug: Wi-Fi password, MQTT user name', '/devices/7/settings'],
       ['Template Plug default: Wi-Fi password', '/templates/3'],
       ['Channel Ops: address, signing secret', '/notifications/channels/2']

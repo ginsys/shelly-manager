@@ -40,17 +40,17 @@ const device = {
   settings: '{"gen":1,"auth_user":"admin","auth_pass":"********"}',
 }
 
-async function open() {
+async function open(path = '/devices/7') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/devices/:id', component: DevicePage }],
   })
-  router.push('/devices/7')
+  router.push(path)
   await router.isReady()
   const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { RouterLink: RouterLinkStub } } })
   await flushPromises()
   const card = (name: string) => wrapper.get(`[data-testid="${name}"]`)
-  return { wrapper, card }
+  return { wrapper, card, router }
 }
 
 enableAutoUnmount(afterEach)
@@ -381,6 +381,25 @@ describe('the Overview of a device', () => {
 
     expect(change.attributes('aria-expanded')).toBe('true')
     expect(login.attributes('style') ?? '').not.toContain('display: none')
+  })
+
+  it('starts with the login card open at ?login, and closed again for another device without it', async () => {
+    const { card, router } = await open('/devices/7?login')
+    const reaches = card('reaches-card')
+    const closed = () => (reaches.get('[data-testid="device-login-card"]').attributes('style') ?? '').includes('display: none')
+    const change = reaches.findAll('button').find((b) => b.text() === 'change')!
+    expect(closed()).toBe(false)
+    expect(change.attributes('aria-expanded')).toBe('true')
+
+    await change.trigger('click')
+    expect(closed()).toBe(true)
+    await change.trigger('click')
+    expect(closed()).toBe(false)
+
+    // The router keeps this page for the next device here: the card does not stay open.
+    await router.push('/devices/8')
+    await flushPromises()
+    expect(change.attributes('aria-expanded')).toBe('false')
   })
 
   it('says where no login is stored', async () => {
