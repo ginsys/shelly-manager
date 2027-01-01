@@ -346,10 +346,16 @@ func Now(ctx context.Context, live, backupPath, backupID, choice string, logger 
 	if err != nil {
 		source = "" // Stage says what is wrong with the file
 	}
+	now := applied{Source: source, Given: choice}
+	// Asked before anything is staged: a repeat that is killed would else leave other bytes pending, and
+	// the next start would put them over the kept original.
+	if already, err = repeated(live, now); already || err != nil {
+		return already, err
+	}
 	if err = Stage(ctx, live, backupPath, backupID, false, keep...); err != nil {
 		return false, err
 	}
-	if already, err = dropIfInPlace(live, applied{Source: source, Given: choice}); already || err != nil {
+	if already, err = dropIfInPlace(live, now); already || err != nil {
 		return already, err
 	}
 	if ApplyPending(live, logger) {
@@ -377,22 +383,36 @@ type applied struct {
 	Source, Given, Live string
 }
 
-// dropIfInPlace forgets the staged restore when the live file already holds it, and records what is
-// about to be applied otherwise. So a repeated command leaves the kept copy of the first one alone,
-// also after a run that was killed once it had swapped.
-func dropIfInPlace(live string, now applied) (bool, error) {
+// repeated reports whether the live file still holds what this command last made it from, and forgets
+// a staged restore then. So a repeated command leaves the kept copy of the first one alone, also after
+// a run that was killed once it had swapped.
+func repeated(live string, now applied) (bool, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
 	dir := Dir(live)
 	record := filepath.Join(dir, appliedName)
 	var last applied
-	found, _ := readJSON(record, &last)
+	found, err := readJSON(record, &last)
+	if err != nil {
+		return false, fmt.Errorf("read %s, so nothing was replaced: %w", record, err)
+	}
 	if found && now.Source != "" && last.Source == now.Source && last.Given == now.Given && !hasSides(live) {
 		if sum, err := fileSHA(live); err == nil && sum == last.Live {
 			return true, clearPending(dir)
 		}
 	}
+	return false, nil
+}
+
+// dropIfInPlace forgets the staged restore when the live file already holds it, and records what is
+// about to be applied otherwise.
+func dropIfInPlace(live string, now applied) (bool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	dir := Dir(live)
+	record := filepath.Join(dir, appliedName)
 	if inPlace(live) {
 		return true, clearPending(dir)
 	}

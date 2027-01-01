@@ -164,8 +164,8 @@ open, when the backup fails a check, and for PostgreSQL and MySQL. It also refus
 a non-empty `-wal` or `-journal` beside it, because it reads one file only: to go back to such a
 copy, such as `.pre-restore`, stop the server and copy it by hand as described above. Run it again after a killed
 run. Where the database file already holds exactly this backup and no `-wal` or `-journal` file
-lies beside it, the command says so and leaves the `.pre-restore` copy alone. A successful run
-drops a restore that was staged on the web page.
+lies beside it, the command says so, leaves the `.pre-restore` copy alone and does not name again
+what needs a password. A successful run drops a restore that was staged on the web page.
 
 The command knows that a server runs from a lock on `<database file>.lock`, which the
 shelly-manager programs hold while they have the database open by a plain path, not by a `file:`
