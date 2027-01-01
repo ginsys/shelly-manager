@@ -249,15 +249,17 @@ export function subtreeApplicable(schema: SchemaProperty): boolean {
   return isApplicable(schema)
 }
 
-// holdsAt is true when a template holds a value at path: in its body, or as a saved password, which
-// the body leaves out and saved holds a mask for. A null in the body removes a saved password.
+// holdsAt is true when a template holds a value at path: in its body, as a saved password, which the
+// body leaves out and saved holds a mask for, or as a lost one, which lost names. A null in the body
+// removes it.
 export function holdsAt(
   body: ConfigBody | null | undefined,
   saved: ConfigBody | null | undefined,
   path: ConfigPath,
+  lost: string[] = [],
 ): boolean {
   const own = getAt(body, path)
-  return own === undefined ? hasAt(saved, path) : own !== null
+  return own === undefined ? hasAt(saved, path) || lostAt(lost, pathKey(path)) : own !== null
 }
 
 // offeredSections are the sections a template form shows. A setting apply writes on no model the schema
@@ -267,6 +269,7 @@ export function offeredSections(
   sections: Record<string, SchemaProperty>,
   body: ConfigBody,
   saved: ConfigBody | null | undefined,
+  lost: string[] = [],
 ): Record<string, SchemaProperty> {
   const all = (properties: Record<string, SchemaProperty>, path: ConfigPath): Record<string, SchemaProperty> =>
     Object.fromEntries(Object.entries(properties).flatMap(([key, child]) => {
@@ -289,7 +292,7 @@ export function offeredSections(
       if (Object.keys(properties).some(key => key !== 'id')) return { ...schema, items: { ...schema.items, properties } }
       return own !== undefined ? schema : null
     }
-    return subtreeApplicable(schema) || holdsAt(body, saved, path) ? schema : null
+    return subtreeApplicable(schema) || holdsAt(body, saved, path, lost) ? schema : null
   }
   return all(sections, [])
 }
@@ -301,8 +304,9 @@ export function devicesTake(
   sections: Record<string, SchemaProperty>,
   held: ConfigBody[],
   saved: ConfigBody | null | undefined,
+  lost: string[] = [],
 ): Record<string, SchemaProperty> {
-  const holds = (path: ConfigPath) => held.some(body => holdsAt(body, saved, path))
+  const holds = (path: ConfigPath) => held.some(body => holdsAt(body, saved, path, lost))
   const set = (path: ConfigPath, is: (value: unknown) => boolean = () => true) => held.some(body => {
     const value = getAt(body, path)
     return value !== undefined && is(value)

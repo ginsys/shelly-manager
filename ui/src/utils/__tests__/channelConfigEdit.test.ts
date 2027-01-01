@@ -59,6 +59,13 @@ describe('editFromConfig', () => {
     expect(editFromConfig('email', { subject: 'enc:lost' }).fields.subject).toBe('')
   })
 
+  // A second spelling beside the first would be refused by the server as a repeated name.
+  it('leaves the lost text of a key another channel type owns as read, once', () => {
+    const read = { url: MASK, method: 'POST', Subject: 'enc:lost' }
+    const { fields, keep } = editFromConfig('webhook', read)
+    expect(buildEditConfig('webhook', read, fields, keep).config).toEqual(read)
+  })
+
   it('marks a slot with no stored value as not stored, so there is nothing to keep', () => {
     // The server masks only a slot that holds a value, so a webhook with no headers and no secret has neither key.
     const { stored, keep } = editFromConfig('webhook', { url: MASK, method: 'POST' })

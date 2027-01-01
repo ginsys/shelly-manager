@@ -536,6 +536,18 @@ describe('TemplateDetailPage with lost values', () => {
         },
       },
       mqtt: { type: 'object', title: 'MQTT', properties: { user: { type: 'string', 'x-applicable': true } } },
+      network: {
+        type: 'object', title: 'Network',
+        properties: {
+          wifi: {
+            type: 'object', title: 'Wi-Fi',
+            properties: {
+              sta: { type: 'object', title: 'Station', properties: { pass: { ...password, 'x-applicable': false } } },
+              ap: { type: 'object', title: 'Access point', properties: { pass: { ...password, 'x-no-device': true } } },
+            },
+          },
+        },
+      },
       relay: {
         type: 'object', title: 'Relay',
         properties: {
@@ -677,8 +689,6 @@ describe('TemplateDetailPage with lost values', () => {
     expect(note(wrapper, name).text()).toBe('Not saved here. Type it again.')
     expect(box(wrapper, name).element.value).toBe('')
     expect(at(wrapper, 'relay.relays.0').find('legend').text()).toBe('Item 0')
-    await box(wrapper, name).setValue('x')
-    await box(wrapper, name).setValue('')
     await box(wrapper, 'wifi.ssid').setValue('Shed')
     await save(wrapper)
 
@@ -686,11 +696,56 @@ describe('TemplateDetailPage with lost values', () => {
     wrapper.unmount()
   })
 
+  it('leaves a lost name as it was when it is typed and emptied again', async () => {
+    const wrapper = await editing()
+    await box(wrapper, 'relay.relays.0.name').setValue('x')
+    await box(wrapper, 'relay.relays.0.name').setValue('')
+    await save(wrapper)
+
+    expect(vi.mocked(updateTemplate).mock.calls[0][1]).not.toHaveProperty('config')
+    wrapper.unmount()
+  })
+
+  // A lost password holds no value, so the form must count its name as held to keep its box.
+  const networkBox = async (path: string) => {
+    lose(path)
+    const wrapper = await editing()
+    const section = wrapper.find('[data-section="network"]')
+    expect(section.exists()).toBe(true)
+    if (!section.find('.section-content').exists()) await section.find('.section-header').trigger('click')
+    return wrapper
+  }
+
+  it('keeps the box of a lost password that no device in use can take, and offers to remove it', async () => {
+    const path = 'network.wifi.ap.pass'
+    const wrapper = await networkBox(path)
+
+    expect(at(wrapper, path).find('[data-action="clear-secret"]').text()).toBe('Remove this password')
+    wrapper.unmount()
+  })
+
+  it('treats a lost password that apply cannot write as a saved one, and removes it', async () => {
+    const path = 'network.wifi.sta.pass'
+    const wrapper = await networkBox(path)
+
+    expect(note(wrapper, path).text()).toBe('Not saved here.')
+    expect(box(wrapper, path).attributes('disabled')).toBeDefined()
+    await at(wrapper, path).find('[data-action="remove"]').trigger('click')
+    await flushPromises()
+    expect(at(wrapper, path).exists()).toBe(false)
+    await save(wrapper)
+
+    expect(sent().network.wifi.sta.pass).toBeNull()
+    wrapper.unmount()
+  })
+
   it('puts the note under a JSON box that holds something lost, and keeps its text', async () => {
     const wrapper = await editing()
 
     expect(note(wrapper, 'actions').text()).toBe('Not saved here. Type it again.')
-    expect(at(wrapper, 'actions').find('textarea').element.value).toContain('btn_on_url')
+    const text = at(wrapper, 'actions').find('textarea').element
+    expect(text.compareDocumentPosition(note(wrapper, 'actions').element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(JSON.parse(text.value)).toEqual(gone.config.actions)
     wrapper.unmount()
   })
 
@@ -706,6 +761,19 @@ describe('TemplateDetailPage with lost values', () => {
     const raw = wrapper.find('textarea.code').element as HTMLTextAreaElement
     expect(raw.value).toContain('"Not saved here."')
     expect(raw.value).not.toContain('enc:lost')
+    wrapper.unmount()
+  })
+
+  it('prints a text that only ends like the mark as it is', async () => {
+    const ssid = 'Lamp "enc:lost'
+    vi.mocked(getTemplate).mockResolvedValue({ ...saved, config: { wifi: { ssid } } } as any)
+    vi.mocked(getPasswordsToEnter).mockResolvedValue([])
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === 'Raw JSON')!.trigger('click')
+
+    const raw = wrapper.find('textarea.code').element as HTMLTextAreaElement
+    expect(JSON.parse(raw.value)).toEqual({ wifi: { ssid } })
     wrapper.unmount()
   })
 

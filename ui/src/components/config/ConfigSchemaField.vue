@@ -134,7 +134,7 @@
 
     <!-- A line of the Settings tab that shows a template's value: it is typed on the template page. -->
     <!-- A JSON box keeps its text, so what in it is lost is said under it. -->
-    <p v-if="untouched || (isJsonBox && isLost)" class="field-lost" data-note="lost">{{ bare && !overridden ? 'Not saved here.' : 'Not saved here. Type it again.' }}</p>
+    <p v-if="untouched || (isJsonBox && isLost)" class="field-lost" data-note="lost">{{ (bare && !overridden) || readOnly ? 'Not saved here.' : 'Not saved here. Type it again.' }}</p>
     <p v-if="!bare && !overridden && !isLost && inheritedValue !== undefined" class="field-inherited">
       Inherited: {{ schema.format === 'password' ? '••••' : inheritedText }}<span v-if="source"> from {{ source }}</span>
     </p>
@@ -292,7 +292,8 @@ const source = computed(() => {
 })
 const readOnly = computed(() => !subtreeApplicable(props.schema))
 const off = computed(() => readOnly.value || !!props.disabled)
-const dead = computed(() => !!props.refusal && readOnly.value && holdsAt(props.overrides, props.inherited, props.path))
+const dead = computed(() => !!props.refusal && readOnly.value &&
+  holdsAt(props.overrides, props.inherited, props.path, props.lost))
 // The settings under Location do what these no longer can.
 const deadText = computed(() => {
   const text = `${props.refusal} The template cannot be used until you remove it.`
