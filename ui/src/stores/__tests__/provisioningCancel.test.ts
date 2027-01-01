@@ -35,12 +35,13 @@ describe('cancelProvisioningTask', () => {
     const store = useProvisioningStore()
     store.tasks = [task('1', 'running'), task('2', 'running')]
     store.currentTask = task('1', 'running')
-    vi.mocked(cancelTask).mockResolvedValue(task('1', 'completed'))
+    const answered = { ...task('1', 'completed'), updatedAt: '2026-12-31T10:05:00Z' }
+    vi.mocked(cancelTask).mockResolvedValue(answered)
 
     await store.cancelProvisioningTask('1')
 
-    expect(store.tasks.map((t) => t.status)).toEqual(['completed', 'running'])
-    expect(store.currentTask?.status).toBe('completed')
+    expect(store.tasks).toEqual([answered, task('2', 'running')])
+    expect(store.currentTask).toEqual(answered)
   })
 
   it('leaves another open task alone', async () => {
