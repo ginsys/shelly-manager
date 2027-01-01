@@ -280,6 +280,11 @@ func TestKeepPasswords_APasswordWithoutItsServerFollowsNoOtherServer(t *testing.
 		"the device has other templates": func(live, then *madeUp) {
 			then.devices[0].TemplateIDs, live.devices[0].TemplateIDs = "[1]", "[2]"
 		},
+		// The device's list of numbers reads the same and now means the other template.
+		"two templates have each other's number here": func(live, then *madeUp) {
+			live.templates[0], live.templates[1] = live.templates[1], live.templates[0]
+			then.devices[0].TemplateIDs, live.devices[0].TemplateIDs = "[1]", "[1]"
+		},
 		"a device with a server is only in the file": func(_, then *madeUp) {
 			then.devices = append(then.devices, database.Device{MAC: "AA0000000009", IP: "192.0.2.9", Name: "attic",
 				DesiredConfig: `{"mqtt":{"server":"broker.test:1883"}}`})
