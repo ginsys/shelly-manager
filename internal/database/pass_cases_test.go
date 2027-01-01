@@ -188,6 +188,8 @@ func oneIDKeys(t *testing.T) (first, second *seal.Key) {
 func testPassMySQLStrict(t *testing.T, target upgradeTarget, keyA *seal.Key) {
 	cfg, columns := filled(t, target)
 	db := openTarget(t, cfg)
+	// The upgrade widens the column; one that is narrow all the same must not lose a value.
+	require.NoError(t, db.Exec("ALTER TABLE devices MODIFY settings TEXT").Error)
 	// The sealed form is a third longer than the text, and no longer fits the column.
 	long := `{"password":"` + strings.Repeat("x", 60000) + `"}`
 	require.NoError(t, db.Exec("UPDATE devices SET settings = ?", long).Error)
