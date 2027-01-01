@@ -4,6 +4,32 @@ All notable changes to this project are documented here. The project follows Con
 
 ## [Unreleased]
 
+## [0.7.0-beta.10] - 2027-01-01
+
+### Added
+- The Devices page shows **Passwords to enter again** while a saved password is gone, after a lost
+  encryption key or a restore without passwords: each line names the device, template or notification
+  channel and links to the page where you type it. Refs ginsys/shelly-manager#1220.
+
+### Changed
+- `shelly-manager restore` now reads the encryption key settings. With a key that is not 32 bytes in
+  base64, or a key file that it has to read and cannot, it stops and restores nothing, as a server
+  start does. Refs ginsys/shelly-manager#1220.
+
+### Fixed
+- Restoring a backup without passwords keeps a Gen1 device's login password also when a server in its
+  settings differs from the one saved here. The user name still has to match. Refs
+  ginsys/shelly-manager#1220.
+- The **Settings** tab, the template page and the channel form show a password whose saved value is gone as
+  **Not saved here. Type it again.**, no longer as a saved one. Refs ginsys/shelly-manager#1220.
+- The request log no longer holds the `Referer` header, which can carry a login or a token. The Backups
+  page no longer says that a restore is staged when a proxy's page answered instead of the server. Refs
+  ginsys/shelly-manager#1220.
+- After **Stage restore** the window no longer says that it replaces the restore it just staged. Refs
+  ginsys/shelly-manager#1220.
+- After **Cancel** on **Earlier set-ups**, a set-up keeps the state the server answers with, and the
+  list stays loading until its newest read ended. Refs ginsys/shelly-manager#1239.
+
 ## [0.7.0-beta.9] - 2027-01-01
 
 ### Added
