@@ -44,6 +44,10 @@ func widenSealedColumns(db *gorm.DB) error {
 		named[c.table] = append(named[c.table], c.name)
 	}
 	for _, table := range tables {
+		// Step 1 comes here before the new tables and columns are there.
+		if !db.Migrator().HasTable(table) {
+			continue
+		}
 		var name, shown string
 		if err := db.Raw("SHOW CREATE TABLE "+db.Statement.Quote(table)).Row().Scan(&name, &shown); err != nil {
 			return err
@@ -54,9 +58,9 @@ func widenSealedColumns(db *gorm.DB) error {
 			line := regexp.MustCompile("(?m)^ *[`\"]" + regexp.QuoteMeta(column) + "[`\"] ([^ \n]+?)((?: [^\n]*?)?),?$").
 				FindStringSubmatch(shown)
 			switch {
-			case line == nil:
+			case line == nil && db.Migrator().HasColumn(table, column):
 				return fmt.Errorf("the table %s shows no column %s", table, column)
-			case line[1] != "longtext":
+			case line != nil && line[1] != "longtext":
 				changes = append(changes, "MODIFY "+db.Statement.Quote(column)+" longtext"+line[2])
 			}
 		}

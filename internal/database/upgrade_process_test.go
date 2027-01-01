@@ -237,4 +237,4 @@ func lastLines(out string) string {
 	return out
 }
 
-var schemaStatement = regexp.MustCompile(`(?i)\b(CREATE|ALTER|DROP)\s+(UNIQUE\s+)?(TABLE|INDEX|VIEW)\b[^\n]{0,120}`)
+var schemaStatement = regexp.MustCompile(`(?i)\b(SHOW\s+)?(CREATE|ALTER|DROP)\s+(UNIQUE\s+)?(TABLE|INDEX|VIEW)\b[^\n]{0,120}`)
