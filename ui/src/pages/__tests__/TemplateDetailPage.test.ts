@@ -586,7 +586,7 @@ describe('TemplateDetailPage with lost values', () => {
     stored_secrets: [],
   }
   const lose = (...fields: string[]) => vi.mocked(getPasswordsToEnter)
-    .mockResolvedValue([{ kind: 'template', id: 1, name: 'plugs', missing: [], fields }])
+    .mockResolvedValue({ places: [{ kind: 'template', id: 1, name: 'plugs', missing: [], fields }], storedReadable: false })
 
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -800,7 +800,7 @@ describe('TemplateDetailPage with lost values', () => {
   it('prints a text that only ends like the mark as it is', async () => {
     const ssid = 'Lamp "enc:lost'
     vi.mocked(getTemplate).mockResolvedValue({ ...saved, config: { wifi: { ssid } } } as any)
-    vi.mocked(getPasswordsToEnter).mockResolvedValue([])
+    vi.mocked(getPasswordsToEnter).mockResolvedValue({ places: [], storedReadable: false })
     const wrapper = mountPage()
     await flushPromises()
     await wrapper.findAll('button').find((b) => b.text() === 'Raw JSON')!.trigger('click')
@@ -823,7 +823,7 @@ describe('TemplateDetailPage with lost values', () => {
 
   it('shows nothing new where nothing of this template is lost', async () => {
     vi.mocked(getTemplate).mockResolvedValue(saved as any)
-    vi.mocked(getPasswordsToEnter).mockResolvedValue([])
+    vi.mocked(getPasswordsToEnter).mockResolvedValue({ places: [], storedReadable: false })
     const wrapper = await editing()
 
     expect(wrapper.text()).toContain('has secrets')

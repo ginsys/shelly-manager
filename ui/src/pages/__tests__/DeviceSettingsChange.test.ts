@@ -92,7 +92,7 @@ beforeEach(() => {
   forgetReads()
   saved = JSON.parse(JSON.stringify(SAVED))
   pending = false
-  vi.mocked(getPasswordsToEnter).mockResolvedValue([])
+  vi.mocked(getPasswordsToEnter).mockResolvedValue({ places: [], storedReadable: false })
   vi.mocked(getConfigSchema).mockResolvedValue(schema)
   vi.mocked(getStoredDeviceConfig).mockResolvedValue(null)
   vi.mocked(getTypedReading).mockResolvedValue({ configuration: {}, since_before: null } as never)
@@ -887,7 +887,7 @@ describe('a change made in the line of a channel', () => {
 // stored one. The list of passwords to enter again says which it is.
 describe('a lost password of this device', () => {
   const lose = (...fields: string[]) => vi.mocked(getPasswordsToEnter)
-    .mockResolvedValue([{ kind: 'device_settings', id: 7, name: 'Kitchen', missing: [], fields }])
+    .mockResolvedValue({ places: [{ kind: 'device_settings', id: 7, name: 'Kitchen', missing: [], fields }], storedReadable: false })
   const passwordCellOf = (wrapper: VueWrapper<any>, path: string) => cell(wrapper, path, 'set')
   const passwordCell = (wrapper: VueWrapper<any>) => passwordCellOf(wrapper, 'wifi.password')
 
@@ -960,7 +960,7 @@ describe('a lost password of this device', () => {
 
   // The password a template gives the device is typed on the template page, so its line names the template.
   const loseIn = (name: string, ...fields: string[]) => vi.mocked(getPasswordsToEnter)
-    .mockResolvedValue([{ kind: 'template', id: 2, name, missing: [], fields }])
+    .mockResolvedValue({ places: [{ kind: 'template', id: 2, name, missing: [], fields }], storedReadable: false })
   const inheritsPassword = () => {
     delete saved.wifi
     api.getDesiredConfigNew.mockResolvedValue({
@@ -1051,7 +1051,7 @@ describe('a lost password of this device', () => {
 
   it('shows nothing new where the lost password is another device\'s', async () => {
     vi.mocked(getPasswordsToEnter)
-      .mockResolvedValue([{ kind: 'device_settings', id: 8, name: 'Hall', missing: [], fields: ['wifi.password'] }])
+      .mockResolvedValue({ places: [{ kind: 'device_settings', id: 8, name: 'Hall', missing: [], fields: ['wifi.password'] }], storedReadable: false })
     const { wrapper } = await mountTab()
     await openGroup(wrapper, 'wifi')
 

@@ -25,7 +25,7 @@ const realCreateElement = Document.prototype.createElement.bind(document)
 
 beforeEach(() => {
   vi.mocked(getPasswordsToEnter).mockReset()
-  vi.mocked(getPasswordsToEnter).mockResolvedValue([])
+  vi.mocked(getPasswordsToEnter).mockResolvedValue({ places: [], storedReadable: false })
   vi.mocked(document.createElement).mockImplementation(((tag: string, opts?: any) => realCreateElement(tag, opts)) as any)
 })
 afterEach(() => {
@@ -267,7 +267,7 @@ describe('NotificationChannelDetailPage edit form', () => {
 // stored one. The list of passwords to enter again says which it is.
 describe('a channel with lost values', () => {
   const lose = (...fields: string[]) => vi.mocked(getPasswordsToEnter)
-    .mockResolvedValue([{ kind: 'channel', id: 7, name: 'Ops hook', missing: [], fields }])
+    .mockResolvedValue({ places: [{ kind: 'channel', id: 7, name: 'Ops hook', missing: [], fields }], storedReadable: false })
   const sentConfig = (store: any) => vi.mocked(store.saveChannel).mock.calls[0][1]
   const lost = { ...webhook, config: { ...webhook.config, template: 'enc:lost' } }
 
@@ -464,7 +464,7 @@ describe('a channel with lost values', () => {
 
   it('shows nothing new where nothing of this channel is lost', async () => {
     vi.mocked(getPasswordsToEnter)
-      .mockResolvedValue([{ kind: 'channel', id: 8, name: 'other', missing: ['address'], fields: ['url'] }])
+      .mockResolvedValue({ places: [{ kind: 'channel', id: 8, name: 'other', missing: ['address'], fields: ['url'] }], storedReadable: false })
     const { wrapper } = await mountEdit(webhook)
     await openEdit(wrapper)
 
