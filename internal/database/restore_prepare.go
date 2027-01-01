@@ -217,6 +217,9 @@ func (k RestoreKeys) PrepareFile(ctx context.Context, path string, logger *loggi
 	case err != nil:
 		return err
 	}
+	if err = restore.RoomToRewrite(path); err != nil {
+		return err
+	}
 	// The upgrade brings the file to this version, whose columns the change goes through. The journal is
 	// a file that goes with each transaction.
 	opened, err := openBackupFile(provider.DatabaseConfig{Provider: "sqlite", DSN: path, LogLevel: "silent",
