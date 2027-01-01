@@ -41,6 +41,7 @@ const (
 	stagedName    = "staged.sqlite"
 	pendingName   = "pending.json"
 	resultName    = "result.json"
+	appliedName   = "applied.json"
 	requiredTable = "devices" // the one table a backup from any earlier version has; AutoMigrate adds the rest
 	sqliteHeader  = "SQLite format 3\x00"
 )
@@ -337,13 +338,18 @@ func ApplyPending(live string, logger *logging.Logger) bool {
 }
 
 // Now stages the backup and applies it at once, or reports that the live file already holds it. Call
-// it only while the lock from Lock is held exclusively.
-func Now(ctx context.Context, live, backupPath, backupID string, logger *logging.Logger,
+// it only while the lock from Lock is held exclusively. choice says what else decides what a keep
+// makes of the backup.
+func Now(ctx context.Context, live, backupPath, backupID, choice string, logger *logging.Logger,
 	keep ...Keep) (already bool, err error) {
+	source, err := fileSHA(backupPath)
+	if err != nil {
+		source = "" // Stage says what is wrong with the file
+	}
 	if err = Stage(ctx, live, backupPath, backupID, false, keep...); err != nil {
 		return false, err
 	}
-	if already, err = dropIfInPlace(live); already || err != nil {
+	if already, err = dropIfInPlace(live, applied{Source: source, Given: choice}); already || err != nil {
 		return already, err
 	}
 	if ApplyPending(live, logger) {
@@ -358,24 +364,47 @@ func Now(ctx context.Context, live, backupPath, backupID string, logger *logging
 // inPlace reports whether the live file already holds the staged one and no side file could change
 // what it holds.
 func inPlace(live string) bool {
-	for _, side := range keptSides {
-		if exists(live + side) {
-			return false
-		}
-	}
-	return sameBytes(live, filepath.Join(Dir(live), stagedName))
+	return !hasSides(live) && sameBytes(live, filepath.Join(Dir(live), stagedName))
 }
 
-// dropIfInPlace forgets the staged restore when the live file already holds it. So a repeated command
-// leaves the kept copy of the first one alone.
-func dropIfInPlace(live string) (bool, error) {
+func hasSides(live string) bool {
+	return slices.ContainsFunc(keptSides, func(side string) bool { return exists(live + side) })
+}
+
+// applied is what Now last made the live file from. A keep that encrypts gives other bytes at every
+// run, so a repeated command is known by what went in, not by what would come out.
+type applied struct {
+	Source, Given, Live string
+}
+
+// dropIfInPlace forgets the staged restore when the live file already holds it, and records what is
+// about to be applied otherwise. So a repeated command leaves the kept copy of the first one alone,
+// also after a run that was killed once it had swapped.
+func dropIfInPlace(live string, now applied) (bool, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
-	if !inPlace(live) {
-		return false, nil
+	dir := Dir(live)
+	record := filepath.Join(dir, appliedName)
+	var last applied
+	found, _ := readJSON(record, &last)
+	if found && now.Source != "" && last.Source == now.Source && last.Given == now.Given && !hasSides(live) {
+		if sum, err := fileSHA(live); err == nil && sum == last.Live {
+			return true, clearPending(dir)
+		}
 	}
-	return true, clearPending(Dir(live))
+	if inPlace(live) {
+		return true, clearPending(dir)
+	}
+	sum, err := fileSHA(filepath.Join(dir, stagedName))
+	if err != nil {
+		return false, fmt.Errorf("hash the staged file: %w", err)
+	}
+	now.Live = sum
+	if err := writeJSON(record, now); err != nil {
+		return false, fmt.Errorf("record what is restored, so nothing was replaced: %w", err)
+	}
+	return false, nil
 }
 
 // sameBytes reports whether both files can be read and hold the same bytes.

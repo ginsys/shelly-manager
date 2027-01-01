@@ -180,7 +180,10 @@ small installation is not measured yet.
     `..._OLD` applies the restore. A start with the new key alone refuses and rolls nothing back: the
     restored database is live and the previous one lies beside it.
   - On PostgreSQL and MySQL the private copy is upgraded as it is opened, before its key is checked.
-  - The restore command takes no key yet: it refuses on an encrypted database.
+  - The restore command takes the key and the old key from their settings, and `--without-passwords`.
+    It reads the present database without writing to it; one that cannot be read counts as none, and
+    the command says so. With no database, only a backup that has a key row is changed. A repeated
+    command is known by what it was given, because encrypting gives other bytes at every run.
 - **Stored export files** are encrypted whole, except a backup that this server wrote itself, which is encrypted
   inside. The new column says which, and only the server's own backup code sets it. Files stored before the
   upgrade are encrypted whole, so without the key they are gone with everything in them. The new column and the

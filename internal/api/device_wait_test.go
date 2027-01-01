@@ -714,7 +714,7 @@ func TestDeviceWait_ARestoredBackupSendsNothing(t *testing.T) {
 			require.NoError(t, restore.Stage(context.Background(), live, backup, "backup-1", false))
 		},
 		"by the command": func(t *testing.T, live, backup string) {
-			_, err := restore.Now(context.Background(), live, backup, "backup-1", logging.GetDefault())
+			_, err := restore.Now(context.Background(), live, backup, "backup-1", "", logging.GetDefault())
 			require.NoError(t, err)
 		},
 	}

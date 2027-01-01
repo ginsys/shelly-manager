@@ -32,7 +32,24 @@ func ApplyToConfig(cfg *config.Config) error {
 	if cfg == nil {
 		return nil
 	}
+	if err := apply(cfg, ""); err != nil {
+		return err
+	}
+	from, err := applyMetricsKey(&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY")
+	if from != "" {
+		record(cfg, "security.metrics_api_key", "SHELLY_SECURITY_METRICS_API_KEY", from)
+	}
+	return err
+}
 
+// ApplyEncryptionKeys is ApplyToConfig for the two encryption keys alone, for a command that has to
+// work where another secret cannot be read.
+func ApplyEncryptionKeys(cfg *config.Config) error {
+	return apply(cfg, "SHELLY_SECURITY_ENCRYPTION_KEY")
+}
+
+// apply overrides the fields whose variable starts with prefix.
+func apply(cfg *config.Config, prefix string) error {
 	for _, s := range []struct {
 		target  *string
 		key     string
@@ -48,6 +65,9 @@ func ApplyToConfig(cfg *config.Config) error {
 		{&cfg.Router.APIKey, "SHELLY_ROUTER_API_KEY", "router.api_key"},
 		{&cfg.Router.APISecret, "SHELLY_ROUTER_API_SECRET", "router.api_secret"},
 	} {
+		if !strings.HasPrefix(s.key, prefix) {
+			continue
+		}
 		v, from, err := lookup(s.key)
 		if err != nil {
 			return err
@@ -57,11 +77,7 @@ func ApplyToConfig(cfg *config.Config) error {
 			record(cfg, s.setting, s.key, from)
 		}
 	}
-	from, err := applyMetricsKey(&cfg.Security.MetricsAPIKey, "SHELLY_SECURITY_METRICS_API_KEY")
-	if from != "" {
-		record(cfg, "security.metrics_api_key", "SHELLY_SECURITY_METRICS_API_KEY", from)
-	}
-	return err
+	return nil
 }
 
 // record notes on the config which variable gave a secret: envKey itself or its _FILE form.

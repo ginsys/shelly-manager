@@ -144,13 +144,20 @@ file is. Use it when the server does not start.
    export directory.
 3. Start the server.
 
-It loads the configuration file and uses only the database and log settings, so for example a
-missing key file does not stop it. It runs
+It loads the configuration file and uses only the database, log and encryption key settings, so
+for example a missing admin key file does not stop it. A missing file of an encryption key does. It runs
 the checks of the staged restore, keeps the present file as `.pre-restore`, and does not open or
 upgrade the restored database, so it also replaces a damaged file or one from a newer version.
 For a backup without passwords it takes them from the present file, and names what needs one. Where
 that file cannot be read, such a backup is refused, because its passwords would be lost: move the
 file away to restore without them.
+
+Where the database holds encrypted passwords, which no release does yet, the restored ones are
+encrypted with the key of `security.encryption_key`, and without that key the command refuses. For a
+backup of another key, set that key as `security.encryption_key_old`, or run the command with
+`--without-passwords`: what was encrypted is then lost, and the command does not read the old key
+setting. A present database that cannot be read counts as none, and the command says so.
+
 It exits non-zero and leaves the database as it was when a server or command has the database
 open, when the backup fails a check, and for PostgreSQL and MySQL. It also refuses a backup with
 a non-empty `-wal` or `-journal` beside it, because it reads one file only: to go back to such a

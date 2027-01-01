@@ -1,9 +1,12 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"net/url"
 	"os"
 	"slices"
 
@@ -34,6 +37,53 @@ type RestoreKeys struct {
 	// remove the passwords of a backup whose key nobody has. Neither is ever logged or stored.
 	Old     Secret `json:"-"`
 	Without bool
+	// NoDatabase says that no database is there to ask for a key table: a backup that has a key row is
+	// prepared then, and no other. Choose replaces the sentence that says what to do about another key.
+	NoDatabase bool
+	Choose     string
+}
+
+// ReadFile sets what the database file at live says about the keys, without writing to it. saved is
+// the key that opens what it holds: the server's, or old where a change of key is not done yet. A file
+// that cannot be read counts as none, and unreadable says so.
+func (k *RestoreKeys) ReadFile(ctx context.Context, live string, old *seal.Key) (saved *seal.Key, unreadable bool, err error) {
+	k.NoDatabase = true
+	if _, err = os.Stat(live); errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, fmt.Errorf("find the database: %w", err)
+	}
+	var row *EncryptionKey
+	var table bool
+	uri := "file:" + (&url.URL{Path: live}).EscapedPath() + "?mode=ro"
+	// With no side file the main file is the database, and reading it as one that cannot change makes
+	// no -wal or -shm beside it. No program writes to it: the caller holds its lock.
+	_, wal := os.Stat(live + "-wal")
+	_, journal := os.Stat(live + "-journal")
+	if errors.Is(wal, fs.ErrNotExist) && errors.Is(journal, fs.ErrNotExist) {
+		uri += "&immutable=1"
+	}
+	err = onFile(ctx, uri, func(db *gorm.DB) (readErr error) {
+		if table, readErr = hasKeyTable(db); readErr == nil {
+			row, readErr = readEncryptionKey(db)
+		}
+		return readErr
+	})
+	if err != nil {
+		return nil, true, nil
+	}
+	k.NoDatabase, k.Table = false, table
+	switch {
+	case row == nil:
+	case k.Server == nil:
+		return nil, false, errors.New("the database holds encrypted passwords and no encryption key is set: " +
+			"set SHELLY_SECURITY_ENCRYPTION_KEY, then restore")
+	case keyRefusal(row, k.Server) == nil:
+		saved = k.Server
+	case old != nil && keyRefusal(row, old) == nil:
+		saved = old
+	}
+	return saved, false, nil
 }
 
 // ServerKeys is what a restore into live knows of this server. live is nil where there is no database.
@@ -112,8 +162,8 @@ func (k RestoreKeys) change(row *EncryptionKey) (*keyChange, error) {
 	case k.Without:
 		return &keyChange{lost: true}, nil
 	case k.Old == "":
-		return nil, keyReason("This backup's passwords are encrypted with another key (%s). "+
-			"Give the old key, or restore without the passwords.", other)
+		return nil, keyReason("This backup's passwords are encrypted with another key (%s). %s", other,
+			cmp.Or(k.Choose, "Give the old key, or restore without the passwords."))
 	}
 	old, err := seal.ParseKey(string(k.Old))
 	if err != nil {
@@ -198,6 +248,9 @@ func (k RestoreKeys) PrepareFile(ctx context.Context, path string, logger *loggi
 		row, err := readEncryptionKey(db)
 		if err != nil {
 			return fmt.Errorf("read the key row of the backup: %w", err)
+		}
+		if k.NoDatabase {
+			k.Table = row != nil
 		}
 		if change, err = k.change(row); err != nil || change == nil {
 			return err
