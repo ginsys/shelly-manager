@@ -89,13 +89,17 @@ func savedRows(live *gorm.DB, key *seal.Key) (map[string][]row, error) {
 		if err != nil {
 			return err
 		}
+		sealed, err := database.SealedColumns(tx)
+		if err != nil {
+			return err
+		}
 		for _, table := range keptTables {
 			rows, err := rowsOf(tx, table)
 			if err != nil {
 				return err
 			}
 			if opens != nil {
-				openRows(opens, table, rows)
+				openRows(opens, table, sealed[table], rows)
 			}
 			saved[table] = rows
 		}
@@ -104,9 +108,10 @@ func savedRows(live *gorm.DB, key *seal.Key) (map[string][]row, error) {
 	return saved, err
 }
 
-func openRows(opens *seal.Key, table string, rows []row) {
+// openRows opens the sealed columns. Any other one, such as a name, is read as it is.
+func openRows(opens *seal.Key, table string, sealed []string, rows []row) {
 	for _, r := range rows {
-		for column := range r {
+		for _, column := range sealed {
 			if text := cell(r, column); text != "" {
 				read := opens.LoseText(opens.OpenText([]byte(text)), seal.RulesFor(table, column))
 				if opened := string(read); opened != text {

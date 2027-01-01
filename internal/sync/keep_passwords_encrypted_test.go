@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -87,6 +88,23 @@ func TestKeepPasswords_OfAnEncryptedDatabase(t *testing.T) {
 		assert.NotContains(t, device(file, "kitchen"), "enc:v1:")
 		assert.Contains(t, device(file, "kitchen"), seal.Lost)
 		assert.Contains(t, device(file, "hall"), seal.Lost)
+	})
+	// A name is not stored sealed, so it is read as it is whatever it looks like.
+	t.Run("a name that looks like a value of another key", func(t *testing.T) {
+		name := strings.Trim(string(other.Seal([]byte("made-up-name"))), `"`)
+		named := encryptedWith(t, key)
+		file := installation().fileWithoutPasswords(t)
+		for _, db := range []*gorm.DB{named, file} {
+			require.NoError(t, db.Exec("UPDATE config_templates SET name = ?", name).Error)
+		}
+
+		need, err := KeepPasswords(context.Background(), named, file, key)
+
+		require.NoError(t, err)
+		assert.Empty(t, need)
+		var config string
+		require.NoError(t, file.Raw("SELECT config FROM config_templates").Row().Scan(&config))
+		assert.Contains(t, config, "template-word")
 	})
 	for name, given := range map[string]*seal.Key{"no key": nil, "another key": other} {
 		t.Run(name, func(t *testing.T) {
