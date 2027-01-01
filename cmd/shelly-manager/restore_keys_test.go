@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/base64"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -207,4 +209,42 @@ func TestRestoreCommand_Keys(t *testing.T) {
 		require.NoError(t, err, out)
 		assert.True(t, strings.Contains(out, "could not be read"), out)
 	})
+
+	t.Run("a database with a hot rollback journal counts as one that cannot be read", func(t *testing.T) {
+		r := newCommandRig(t)
+		readable := r.backup(t, "readable", nil)
+		hotJournal(t, r.live)
+		out, err := r.restore(readable, false)
+		require.NoError(t, err, out)
+		assert.Contains(t, out, "could not be read")
+		assert.Contains(t, settingsOf(t, r.live, "cellar"), savedWord)
+		assert.FileExists(t, r.live+".pre-restore-journal")
+	})
+}
+
+// hotJournal leaves at path what a program leaves that is killed inside a transaction with a rollback
+// journal: a database file that is changed in part, and the journal that takes the change back.
+func hotJournal(t *testing.T, path string) {
+	t.Helper()
+	from := filepath.Join(t.TempDir(), "writing.db")
+	db, err := sql.Open(sqlite.DriverName, from)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	db.SetMaxOpenConns(1)
+	for _, statement := range []string{
+		"PRAGMA journal_mode=DELETE",
+		"CREATE TABLE devices (id INTEGER PRIMARY KEY, filler BLOB)",
+		"INSERT INTO devices (filler) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 200) SELECT zeroblob(2000) FROM n",
+		"PRAGMA cache_size=1",
+		"BEGIN",
+		"UPDATE devices SET filler = randomblob(2000)",
+	} {
+		_, err = db.Exec(statement)
+		require.NoError(t, err, statement)
+	}
+	for _, side := range []string{"", "-journal"} {
+		data, err := os.ReadFile(from + side) // #nosec G304 -- a file of this test
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(path+side, data, 0o600))
+	}
 }
