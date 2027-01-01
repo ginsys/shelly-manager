@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -138,9 +139,9 @@ func onFile(ctx context.Context, path string, read func(*gorm.DB) error) error {
 	return read(db.WithContext(ctx))
 }
 
-// keyFitsNeither says that key opens neither the restored database at live nor the previous one. Going
+// keyFitsNeither says that no key of keys opens the restored database at live or the previous one. Going
 // back gains nothing then, and would lose the restored rows: both files stay for a start with the right key.
-func keyFitsNeither(live string, key *seal.Key) bool {
+func keyFitsNeither(live string, keys ...*seal.Key) bool {
 	for _, path := range []string{live, live + ".pre-restore"} {
 		// Opening a file that is not there would make an empty one.
 		if _, err := os.Stat(path); err != nil {
@@ -149,7 +150,9 @@ func keyFitsNeither(live string, key *seal.Key) bool {
 		fits := true
 		_ = onFile(context.Background(), path, func(db *gorm.DB) error {
 			row, err := readEncryptionKey(db)
-			fits = err != nil || row == nil || keyRefusal(row, key) == nil
+			fits = err != nil || row == nil || slices.ContainsFunc(keys, func(key *seal.Key) bool {
+				return keyRefusal(row, key) == nil
+			})
 			return err
 		})
 		if fits {
