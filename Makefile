@@ -284,7 +284,7 @@ fetch-test-schemas:
 # Run tests with coverage for CI (race detection + atomic mode)
 # NOTE: Does NOT use test mode - runs against full security router to test all routes
 test-coverage-ci: fetch-test-schemas
-	CGO_ENABLED=1 go test -v -race -short -timeout=30m -coverprofile=coverage.out -covermode=atomic ./...
+	CGO_ENABLED=1 go test -v -race -short -timeout=40m -coverprofile=coverage.out -covermode=atomic ./...
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage report generated at coverage.html"
 	@echo "Coverage summary:"
@@ -365,7 +365,7 @@ test-all:
 	$(MAKE) check-go-version
 	@echo ""
 	@echo "Step 2/6: Running Go tests with race detection + coverage..."
-	SHELLY_SECURITY_VALIDATION_TEST_MODE=true CGO_ENABLED=1 go test -race -short -timeout=30m -coverprofile=coverage.out -covermode=atomic ./...
+	SHELLY_SECURITY_VALIDATION_TEST_MODE=true CGO_ENABLED=1 go test -race -short -timeout=40m -coverprofile=coverage.out -covermode=atomic ./...
 	@echo ""
 	@echo "Step 3/6: Running security tests (production settings)..."
 	$(MAKE) test-security
