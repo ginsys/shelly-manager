@@ -29,7 +29,8 @@ import (
 //   - a struct field of a text type, named as a sealed column, without a sealing serializer tag;
 //   - a Pluck of a sealed column, by any spelling written out, which scans with no serializer;
 //   - a FirstOrCreate or FirstOrInit, which builds what Assign gives before the key is there: a write of
-//     it from a struct, on a row that is there, fails.
+//     it from a struct, on a row that is there, fails;
+//   - a clause.Insert or clause.Update that names a table, which can write a sealed column unsealed.
 //
 // It does not see raw SQL, a Scan into a map or a single value, Rows, a write of a single column or of a
 // map, or a column name that is not written out in the call.
@@ -108,6 +109,15 @@ func readsAround(name string, file *ast.File, columns map[string]string) []strin
 						}
 					}
 				}
+			case *ast.CompositeLit:
+				if n.Type == nil {
+					break
+				}
+				// The sealing wrapper looks at the table of the statement, not at one a clause names.
+				if clause := types.ExprString(n.Type); (clause == "clause.Insert" || clause == "clause.Update") &&
+					slices.ContainsFunc(n.Elts, namesTable) {
+					add(owner, " names a table in "+clause)
+				}
 			case *ast.CallExpr:
 				called, ok := n.Fun.(*ast.SelectorExpr)
 				if !ok {
@@ -130,6 +140,12 @@ func readsAround(name string, file *ast.File, columns map[string]string) []strin
 		})
 	}
 	return found
+}
+
+// namesTable says whether an element of a clause.Insert or clause.Update is, or can be, its table.
+func namesTable(element ast.Expr) bool {
+	keyed, ok := element.(*ast.KeyValueExpr)
+	return !ok || types.ExprString(keyed.Key) == "Table"
 }
 
 // sealedColumnNames are the names gorm takes for a sealed column, the column's and its field's, each
@@ -219,6 +235,8 @@ func read(db DB) {
 	db.Assign(view{}).FirstOrCreate(&view{})
 	var row struct{ NewDesired *string }
 	db.Scan(&row)
+	db.Clauses(clause.Insert{Table: clause.Table{Name: "devices"}}, clause.Insert{Modifier: "IGNORE"})
+	db.Clauses(clause.Update{Table: clause.Table{Name: "devices"}}, clause.Update{})
 }`
 	file, err := parser.ParseFile(token.NewFileSet(), "made.go", source, parser.SkipObjectResolution)
 	require.NoError(t, err)
@@ -229,6 +247,7 @@ func read(db DB) {
 		"made.go: read plucks new_desired",
 		"made.go: view.Choice", "made.go: view.Changes",
 		"made.go: read calls FirstOrCreate", "made.go: read.NewDesired",
+		"made.go: read names a table in clause.Insert", "made.go: read names a table in clause.Update",
 	}, found)
 
 	// One entry of the list covers one call.

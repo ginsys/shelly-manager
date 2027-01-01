@@ -74,6 +74,15 @@ describe('PasswordsToEnter', () => {
     expect(wrapper.text()).toContain(shown)
   })
 
+  it('says in one line that passwords are stored readable, while the server says so', async () => {
+    get.mockResolvedValue({ data: { success: true, data: { places: [], stored_readable: true } } } as never)
+
+    const wrapper = await notice()
+
+    expect(wrapper.text()).toBe('Passwords are stored readable: no encryption key is set.')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('shows nothing when nothing is missing', async () => {
     get.mockResolvedValue(answer([]))
 

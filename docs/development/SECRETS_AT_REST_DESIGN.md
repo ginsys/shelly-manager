@@ -1,7 +1,8 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Build steps 1 to 4 and part of step 5 are built; no database is encrypted,
-because no upgrade step makes the table `encryption_key`. That issue carries the rest.
+Status: design for ginsys/shelly-manager#1220. Build steps 1 to 4 and part of step 5 are built, and of step 6 the
+upgrade step that makes the table `encryption_key`, so that a server start with a key encrypts what is stored. The key
+rule, the install files and the guides are not built. That issue carries the rest.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
 value at a time, with one key that is not in the database. Records, settings and templates stay readable without
@@ -27,7 +28,7 @@ rule the admin key follows.
 |---|---|
 | New installation | The operator makes a key once (`openssl rand -base64 32`), sets `..._ENCRYPTION_KEY` or `..._FILE` and keeps a copy outside the server. Passwords are stored encrypted from the first write. |
 | Upgrade with a key | All servers are stopped and upgraded. The first start encrypts what is stored. Log: `Stored passwords are now encrypted with key <id>. Keep a copy of that key: without it the passwords cannot be read.` |
-| No key | A managed installation does not start: `No encryption key. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to a new key (openssl rand -base64 32) and keep a copy of it outside this server.` Another installation starts; the log and the Dashboard say `Passwords are stored readable: no encryption key is set.` An encrypted database never starts without its key. |
+| No key | A managed installation does not start: `No encryption key. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to a new key (openssl rand -base64 32) and keep a copy of it outside this server.` Another installation starts; the log and the Devices page say `Passwords are stored readable: no encryption key is set.` An encrypted database never starts without its key. |
 | Wrong key | No start, no stored data changed: `This database was encrypted with key <id1>, and the key that is set is <id2>. Nothing was changed. Set the right key. To replace the key, also give the old one in ..._ENCRYPTION_KEY_OLD. If the old key is lost, set ..._ENCRYPTION_KEY_OLD=lost:<id1>: the stored passwords are then removed.` |
 | Encrypted database, no key | No start, no stored data changed: `No encryption key. This database was encrypted with key <id1>. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to that key. If it is lost, set a new key: the server then says how to go on.` |
 | A value that is no key | No start: `security.encryption_key is not 32 random bytes in base64`: make one with `openssl rand -base64 32`. The same for `_OLD`, which also takes `lost:<id>`. The value is never quoted. |
@@ -156,10 +157,10 @@ small installation is not measured yet.
 
 ## Database upgrade and way back
 
-- A new numbered step creates `encryption_key`, widens the encrypted
-  `TEXT` columns on MySQL to `MEDIUMTEXT` (base64 adds a third), and needs itself. It encrypts nothing; the pass
-  does, at a start that has a key and finds no key row. When interrupted, the transaction rolls back and the next
-  start repeats it.
+- A new numbered step creates `encryption_key`, widens on MySQL every encrypted
+  column that is narrower to `LONGTEXT` (base64 adds a third), and needs itself. It encrypts nothing; the pass
+  does, at a start that has a key and finds no key row. When the pass is interrupted, its transaction rolls back and
+  the next start repeats it. MySQL commits each change of a table, so there an interrupted step runs again.
 - After a pass on SQLite the server runs `VACUUM` and empties the write-ahead file; the "cleanup owed" mark stays
   until that succeeded, and a later server start tries again. Where the journal mode is neither `WAL` nor `DELETE`,
   pass and cleanup run in `DELETE` and then set the configured mode again: with a journal in memory or none a

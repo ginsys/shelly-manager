@@ -49,7 +49,7 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 | `images.server`, `images.agent`, `images.postgres`, `source.url` | from the package | For a private registry. `images.postgres` is read at creation |
 | `source.verify` | `true` | Signature check of the second download. Switch it off for a registry that does not copy signatures |
 | `imagePullSecret` | none | For a private registry. Your OCIRepository needs its own reference to it |
-| `resources.server`, `resources.agent` | requests 100m CPU and 128Mi; limits 250m and 256Mi | `requests` and `limits` of the server pod and of the agent pod |
+| `resources.server`, `resources.agent` | requests 100m CPU and 128Mi; limits 250m, and 768Mi for the server and 256Mi for the agent | `requests` and `limits` of the server pod and of the agent pod |
 
 ## Secrets you create
 

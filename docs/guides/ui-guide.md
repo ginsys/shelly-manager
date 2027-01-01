@@ -136,6 +136,9 @@ without a summary.
 
 #### Passwords to enter again
 
+While no encryption key is set, one line above the device list says `Passwords are stored readable: no encryption
+key is set.` Passwords then stand as text in the database.
+
 A password can be lost: the encryption key it was stored with is gone, or a backup was restored without its
 passwords. While one is missing, a notice **Passwords to enter again** stands above the device list. Each line
 names the device, template or notification channel and what is missing, and opens the page where you type it: the

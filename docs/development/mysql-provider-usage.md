@@ -396,7 +396,7 @@ services:
       replicas: 3
       resources:
         limits:
-          memory: 512M
+          memory: 768M
         reservations:
           memory: 256M
     environment:
@@ -480,7 +480,7 @@ spec:
             memory: "256Mi"
             cpu: "250m"
           limits:
-            memory: "512Mi"
+            memory: "768Mi"
             cpu: "500m"
 ```
 

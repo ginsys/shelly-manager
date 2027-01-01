@@ -10,7 +10,7 @@ Supported secret keys (value or `_FILE`):
 - SHELLY_SECURITY_ADMIN_API_KEY
 - SHELLY_SECURITY_AGENT_API_KEY (the manager's agent key)
 - SHELLY_SECURITY_METRICS_API_KEY (opens the Prometheus address, nothing else)
-- SHELLY_SECURITY_ENCRYPTION_KEY and SHELLY_SECURITY_ENCRYPTION_KEY_OLD (the key of the stored secrets and the one it replaces: 32 random bytes in base64, `openssl rand -base64 32`. This version does not encrypt with it yet: see the [design](../development/SECRETS_AT_REST_DESIGN.md))
+- SHELLY_SECURITY_ENCRYPTION_KEY and SHELLY_SECURITY_ENCRYPTION_KEY_OLD (the key of the stored secrets and the one it replaces: 32 random bytes in base64, `openssl rand -base64 32`. A server start with a key encrypts what is stored, and the database then needs that key: keep a copy outside the server. See the [design](../development/SECRETS_AT_REST_DESIGN.md))
 - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD
 - SHELLY_ROUTER_API_KEY and SHELLY_ROUTER_API_SECRET (the key of the OPNsense router; see the [router guide](../guides/router.md))
 - SHELLY_API_KEY (provisioner agent: send it the agent key, never the admin key)

@@ -249,9 +249,9 @@ func openManager(factory *provider.Factory, config provider.DatabaseConfig, logg
 			return nil, err
 		}
 	}
-	if config.Key != nil && manager.key != nil && !manager.key.used {
+	if server && manager.key != nil && config.Key == nil {
 		logger.WithFields(map[string]any{"component": "database"}).
-			Warn("An encryption key is set, but this version does not encrypt yet: passwords are stored readable.")
+			Warn("Passwords are stored readable: no encryption key is set.")
 	}
 
 	if err = afterOpen(dbProvider.GetDB()); err != nil {

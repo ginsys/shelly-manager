@@ -73,9 +73,9 @@ func TestServerProcess_EncryptionKey(t *testing.T) {
 	env(cmd, mine)
 	running := startProcess(t, cmd, output)
 	running.waitListens(t, addr, 30*time.Second)
-	assert.Contains(t, output.String(), "this version does not encrypt yet")
+	assert.Contains(t, output.String(), "Stored passwords are now encrypted with key "+mineID.ID())
 
-	// What the next change does in one pass, under the running server.
+	// Another server replaces the key, under the running one.
 	quiet, err := logging.New(logging.Config{Level: "error", Format: "text", Output: "stderr"})
 	require.NoError(t, err)
 	db := provider.DatabaseConfig{Provider: "sqlite", DSN: filepath.Join(cmd.Dir, "server.db"), LogLevel: "silent"}
@@ -130,11 +130,17 @@ func TestServerProcess_EncryptionKey(t *testing.T) {
 		assert.NotContains(t, output.String(), "made-up words")
 	})
 
+	// A lost key's id with nothing to remove cannot stay in the settings.
 	t.Run("an old key", func(t *testing.T) {
-		addr := freeAddr(t)
-		cmd, output := serverCommand(t, binary, addr, "")
+		cmd, output := serverCommand(t, binary, freeAddr(t), "")
 		cmd.Env = append(cmd.Env, "SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:0123abcd")
-		startProcess(t, cmd, output).waitListens(t, addr, 30*time.Second)
-		assert.Contains(t, output.String(), "SHELLY_SECURITY_ENCRYPTION_KEY_OLD is set: this version does not use it yet.")
+		p := startProcess(t, cmd, output)
+		select {
+		case <-p.done:
+		case <-time.After(30 * time.Second):
+			t.Fatal("the server goes on")
+		}
+		assert.Error(t, p.err)
+		assert.Contains(t, output.String(), "Remove SHELLY_SECURITY_ENCRYPTION_KEY_OLD and start again.")
 	})
 }

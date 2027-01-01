@@ -86,6 +86,20 @@ func TestPasswordsToEnter_APlaceLeavesTheListWhenItsPageSavesIt(t *testing.T) {
 	assert.Contains(t, body, `"places":[]`)
 }
 
+// The answer says when passwords are stored readable: while the database has no key row.
+func TestPasswordsToEnter_SaysThatPasswordsAreStoredReadable(t *testing.T) {
+	handler, cleanup := setupTestHandler(t)
+	defer cleanup()
+
+	_, body := toEnter(t, handler)
+	assert.Contains(t, body, `"stored_readable":true`)
+
+	require.NoError(t, handler.DB.GetDB().Create(&database.EncryptionKey{ID: 1, KeyID: "0a1b2c3d", Word: "made-up"}).Error)
+
+	_, body = toEnter(t, handler)
+	assert.Contains(t, body, `"stored_readable":false`)
+}
+
 // A read that fails is an error, never a list with nothing in it.
 func TestPasswordsToEnter_AFailedReadIsNotAnEmptyList(t *testing.T) {
 	handler, cleanup := setupTestHandler(t)

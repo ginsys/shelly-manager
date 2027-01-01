@@ -106,6 +106,8 @@ var upgradeSteps = func() []upgradeStep {
 			"provisioning_session_devices.reserve_address", "provisioning_session_devices.reserve_why",
 			"provisioning_session_devices.reserve_since",
 		}},
+		{number: keyStep, name: "stored passwords may be encrypted", needs: keyStep, run: createKeyTable,
+			adds: []string{"encryption_key"}},
 	}
 }
 
