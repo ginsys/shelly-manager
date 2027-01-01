@@ -48,6 +48,11 @@ var lostWords = map[string]string{
 	"headers":               "request headers",
 }
 
+// loginPlaces are the places of the settings that saving a login replaces.
+var loginPlaces = map[string]bool{
+	"login password": true, "auth_pass": true, "auth_user": true, "auth.password": true, "auth.username": true,
+}
+
 // lostRow is what the list reads of a row. A column that a table does not have stays "".
 type lostRow struct {
 	ID        uint
@@ -102,10 +107,7 @@ func LostPlaces(ctx context.Context, db *gorm.DB) ([]LostPlace, error) {
 		// The rest of the settings is what the device said about itself: only the login is typed, flat or
 		// as the "auth" pair that older versions wrote.
 		login := markedIn("settings", d.Settings)
-		maps.DeleteFunc(login, func(place string, _ bool) bool {
-			word := lostWords[strings.ToLower(place)]
-			return word != "login password" && word != "login user name"
-		})
+		maps.DeleteFunc(login, func(place string, _ bool) bool { return !loginPlaces[strings.ToLower(place)] })
 		add("device_login", d.ID, name, login)
 		add("device_settings", d.ID, name, markedIn("overrides", d.Overrides))
 	}
