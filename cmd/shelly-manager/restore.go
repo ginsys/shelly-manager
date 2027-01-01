@@ -85,10 +85,10 @@ func runRestore(w io.Writer, configPath, backup string, without bool) error {
 	}
 	defer unlock()
 
-	// The old key is the setting a server start takes too; without the passwords it is not asked.
+	// The old key is the setting a server start takes too.
 	keys := database.RestoreKeys{Server: dbConfig.Key, Without: without,
 		Choose: "Set SHELLY_SECURITY_ENCRYPTION_KEY_OLD, or run again with --" + withoutPasswords + "."}
-	if dbConfig.OldKey != nil && !without {
+	if dbConfig.OldKey != nil {
 		keys.Old = database.Secret(loaded.Security.EncryptionKeyOld)
 	}
 	saved, unreadable, err := keys.ReadFile(context.Background(), live, dbConfig.OldKey)

@@ -134,20 +134,23 @@ func TestRestoreCommand_Keys(t *testing.T) {
 		assert.Equal(t, original, kept, "the repeat replaced the kept original")
 
 		// Another choice is another restore.
+		t.Setenv(oldKeyVar, "")
 		out, err = r.restore(other, true)
 		require.NoError(t, err, out)
 		assert.NotContains(t, out, "already holds")
 		assert.Contains(t, settingsOf(t, r.live, "cellar"), seal.Lost)
 	})
 
-	t.Run("without the passwords, the old key setting is not asked", func(t *testing.T) {
+	t.Run("without the passwords only a backup of another key, and not with the old key set", func(t *testing.T) {
 		r := newCommandRig(t)
 		keyedDatabase(t, r.live, keyA)
 		other := r.backup(t, "elsewhere", keyB)
 		same := r.backup(t, "same", keyA)
 		t.Setenv(keyVar, textA)
 		r.refused(t, same, true, "Only a backup encrypted with another key")
-		t.Setenv(oldKeyVar, textA)
+		t.Setenv(oldKeyVar, textB)
+		r.refused(t, other, true, "Only a backup encrypted with another key")
+		t.Setenv(oldKeyVar, "")
 		out, err := r.restore(other, true)
 		require.NoError(t, err, out)
 		assert.Contains(t, settingsOf(t, r.live, "cellar"), seal.Lost)
