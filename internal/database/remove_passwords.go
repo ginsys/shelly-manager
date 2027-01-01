@@ -41,6 +41,10 @@ func RemovePasswords(ctx context.Context, db *gorm.DB) error {
 		if _, err := notification.RemoveLegacyDeliveryErrors(tx); err != nil {
 			return err
 		}
+		// Nothing encrypted is left, so a restore must not ask for the key.
+		if err := tx.Exec("DROP TABLE IF EXISTS encryption_key").Error; err != nil {
+			return err
+		}
 		return tx.Exec(fmt.Sprintf("PRAGMA application_id = %d", restore.NoPasswordsMark)).Error
 	})
 }

@@ -69,7 +69,7 @@ func copyRows(ctx context.Context, from, to *gorm.DB) error {
 					return err
 				}
 			}
-			return nil
+			return copyKeyTable(read, write)
 		})
 	}, options...)
 	if err != nil {
@@ -78,6 +78,18 @@ func copyRows(ctx context.Context, from, to *gorm.DB) error {
 	// Asked again after the transaction: a step that rewrites a table during the copy can leave it
 	// empty for the transaction (PostgreSQL).
 	return knownSteps(from.WithContext(ctx))
+}
+
+// copyKeyTable copies the key row of an encrypted database: without it no server can open the values of
+// the copy. The table is not one of the models, so it is made here where the source has it.
+func copyKeyTable(from, to *gorm.DB) error {
+	if table, err := hasKeyTable(from); err != nil || !table {
+		return err
+	}
+	if err := to.AutoMigrate(&EncryptionKey{}); err != nil {
+		return err
+	}
+	return copyTable(from, to, &EncryptionKey{}, nil)
 }
 
 // knownSteps refuses a database whose record of upgrade steps is not the one this server makes.
