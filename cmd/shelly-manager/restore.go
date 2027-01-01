@@ -95,7 +95,8 @@ func runRestore(w io.Writer, configPath, backup string, without bool) error {
 	if err != nil {
 		return err
 	}
-	choice := fmt.Sprintf("without=%t", without)
+	// Both given is another choice than one, so a repeat with both is refused as a first run is.
+	choice := fmt.Sprintf("without=%t both=%t", without, without && dbConfig.OldKey != nil)
 	if dbConfig.Key != nil {
 		choice += " key=" + dbConfig.Key.ID()
 	}

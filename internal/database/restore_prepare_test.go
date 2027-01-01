@@ -110,7 +110,7 @@ func TestRestorePreparation(t *testing.T) {
 		"other key, no old key":             {file: otherKey, keys: server, change: []string{index}, refused: "Give the old key"},
 		"other key, a wrong old key":        {file: otherKey, keys: with(passKeyBytes['c'], false), change: []string{index}, refused: "is not the key of this backup"},
 		"other key, no key in the field":    {file: otherKey, keys: with("made-up-no-key", false), change: []string{index}, refused: "not 32 random bytes"},
-		"other key, both choices":           {file: otherKey, keys: with(old, true), refused: only},
+		"other key, both choices":           {file: otherKey, keys: with(old, true), refused: "Only one of the two can be given"},
 		"other key, no key set here":        {file: otherKey, keys: RestoreKeys{Table: true, Old: Secret(old)}, refused: "has no encryption key"},
 		"other key, no key table here":      {file: otherKey, keys: RestoreKeys{Server: keyC}},
 		"other key, newer version":          {file: otherKey, keys: with(old, false), change: []string{newer}, refused: "from a newer version"},

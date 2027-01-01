@@ -149,8 +149,10 @@ func (k RestoreKeys) change(row *EncryptionKey) (*keyChange, error) {
 	switch {
 	case err != nil:
 		return nil, err
-	case k.Without && (other == "" || k.Old != ""):
+	case k.Without && other == "":
 		return nil, keyReason("Only a backup encrypted with another key can be restored without its passwords.")
+	case k.Without && k.Old != "":
+		return nil, keyReason("Only one of the two can be given: the old key, or restore without the passwords.")
 	case other == "":
 		if k.Table && k.Server != nil && row == nil {
 			return &keyChange{}, nil
