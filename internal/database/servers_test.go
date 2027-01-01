@@ -337,7 +337,7 @@ func TestUpgradeProviders_MySQLServerWithoutAutocommit(t *testing.T) {
 			require.NoError(t, conn.QueryRowContext(context.Background(), "SELECT oldest_step FROM server_requirement").Scan(&oldest))
 			return oldest
 		}
-		require.Equal(t, 0, read())
+		require.Equal(t, keyStep, read())
 		require.NoError(t, openTarget(t, cfg).Exec("UPDATE server_requirement SET oldest_step = 1").Error)
 		assert.Equal(t, 1, read(), "a commit opened the next transaction")
 	})
@@ -375,7 +375,8 @@ func testDatabaseWithoutTheListGetsIt(t *testing.T, targets []upgradeTarget) {
 			assertEveryStepRecordedOnce(t, cfg)
 			var oldest []int
 			require.NoError(t, openTarget(t, cfg).Raw("SELECT oldest_step FROM server_requirement").Scan(&oldest).Error)
-			assert.Equal(t, []int{0}, oldest)
+			assert.Equal(t, []int{keyStep}, oldest)
+			assert.Zero(t, needsOf(t, provider.ServerListStep), "the list itself keeps no older server out")
 		})
 	}
 }
