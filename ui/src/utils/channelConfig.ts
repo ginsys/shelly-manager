@@ -121,6 +121,9 @@ function textOf(config: Record<string, unknown>, name: string): string {
   return typeof value === 'string' ? value : ''
 }
 
+// The optional texts the server does not mask: a lost one reads as the mark, which is not shown.
+const OPTIONAL_TEXTS = ['subject', 'channel', 'username']
+
 // The box of an e-mail channel's recipients. A lost address is the server's mark, which is not shown.
 function shownRecipients(recipients: unknown): string {
   return Array.isArray(recipients) ? recipients.filter((r) => r !== LOST_MARK).join('\n') : ''
@@ -136,18 +139,21 @@ export interface ChannelEdit {
 // The state of the edit form for a channel's read config. A masked value is never put in an input.
 export function editFromConfig(type: ChannelType, config: Record<string, unknown>): ChannelEdit {
   const fields = emptyChannelFields()
+  const shown = (name: string) => (textOf(config, name) === LOST_MARK ? '' : textOf(config, name))
   if (type === 'email') {
     fields.recipients = shownRecipients(config[keyOf(config, 'recipients') ?? ''])
-    fields.subject = textOf(config, 'subject')
+    fields.subject = shown('subject')
   } else if (type === 'webhook') {
     fields.method = textOf(config, 'method') || 'POST'
   } else {
-    fields.slackChannel = textOf(config, 'channel')
-    fields.slackUsername = textOf(config, 'username')
+    fields.slackChannel = shown('channel')
+    fields.slackUsername = shown('username')
   }
   const stored: Record<string, boolean> = {}
   for (const slot of MASKED_SLOTS[type]) stored[slot] = textOf(config, slot) !== ''
-  return { fields, stored, keep: { ...stored } }
+  const keep = { ...stored }
+  for (const name of OPTIONAL_TEXTS) if (textOf(config, name) === LOST_MARK) keep[name] = true
+  return { fields, stored, keep }
 }
 
 // The config to send for an edit: every key of the read that the form does not own, the form's own keys as
@@ -178,7 +184,7 @@ export function buildEditConfig(
     if (!owned.has(fold(key)) && !(fold(key) === 'template' && value === LOST_MARK)) config[key] = value
   }
   Object.assign(config, built.config)
-  for (const slot of MASKED_SLOTS[type]) {
+  for (const slot of [...MASKED_SLOTS[type], ...OPTIONAL_TEXTS]) {
     const key = keyOf(read, slot)
     if (key !== undefined && (kept(slot) || (lostAt(lost, slot) && keep[slot] && !config[slot]))) config[slot] = read[key]
   }

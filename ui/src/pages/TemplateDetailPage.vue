@@ -123,7 +123,7 @@
             <li v-for="err in saveErrors" :key="err.path"><code>{{ err.path }}</code>: {{ err.message }}</li>
           </ul>
         </template>
-        <textarea v-else-if="showRawJson" :value="configJson" class="code" rows="18" readonly spellcheck="false" />
+        <textarea v-else-if="showRawJson" :value="shownJson" class="code" rows="18" readonly spellcheck="false" />
         <ConfigView v-else :config="template?.config || {}" :expand-all="true" />
         <div v-if="lastAffectedDevices !== null" class="hint">
           Update impacts ~{{ lastAffectedDevices }} devices.
@@ -165,7 +165,7 @@ import ErrorDisplay from '@/components/shared/ErrorDisplay.vue'
 import TemplateDevices from '@/components/templates/TemplateDevices.vue'
 import { usePageError, useLateFailure } from '@/composables/useNotice'
 import { useLostFields } from '@/composables/useLostFields'
-import { clone, sameValue, savedSecretBaseline, templateSchemaTarget, type ConfigBody } from '@/utils/config-form'
+import { clone, LOST_MARK, sameValue, savedSecretBaseline, templateSchemaTarget, type ConfigBody } from '@/utils/config-form'
 import { everyDeviceLeftOutLine, everyDeviceLine, everyDeviceMark } from '@/utils/everyDevice'
 
 const route = useRoute()
@@ -186,6 +186,8 @@ const edit = ref<{ name: string; description?: string; scope: TemplateScope; dev
 })
 
 const configJson = ref<string>('{}')
+// The text the page prints: no mark stands where a value is lost. Copy takes configJson, the config as it is.
+const shownJson = computed(() => configJson.value.replaceAll(`"${LOST_MARK}"`, '"Not saved here."'))
 const showRawJson = ref(false)
 const configBody = ref<ConfigBody>({})
 const configValid = ref(true)

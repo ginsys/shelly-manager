@@ -25,7 +25,7 @@
 // mixed values shows as its JSON, so no field is lost). `path` is the dotted key
 // of the value in the server's sources map, where a list item is keyed by its position.
 import { computed } from 'vue'
-import { formatLabel, formatValue } from '@/utils/config-form'
+import { formatLabel, formatValue, LOST_MARK } from '@/utils/config-form'
 import type { SchemaProperty } from '@/api/typedConfig'
 
 interface Props {
@@ -48,14 +48,13 @@ const isObjectList = computed(() =>
 
 const text = computed(() => {
   const value = props.value
-  if (value === null || value === undefined) return '—'
-  if (typeof value === 'boolean') return formatValue(value)
   if (Array.isArray(value)) return value.length === 0 ? '(empty)' : value.map(entry => formatEntry(entry)).join(', ')
-  return String(value)
+  return formatEntry(value)
 })
 
 function formatEntry(entry: any): string {
   if (entry === null || entry === undefined) return '—'
+  if (entry === LOST_MARK) return 'Not saved here.'
   if (typeof entry === 'boolean') return formatValue(entry)
   if (Array.isArray(entry)) return `[${entry.map(formatEntry).join(', ')}]`
   // An object in a list that is not all objects: JSON keeps its fields, where String() gives "[object Object]".
@@ -71,7 +70,7 @@ const valueClass = computed(() => {
 
 // An item is named by its name when it has one, else by its id, else by its position.
 function itemTitle(item: Record<string, any>, index: number): string {
-  if (typeof item.name === 'string' && item.name !== '') return item.name
+  if (typeof item.name === 'string' && item.name !== '' && item.name !== LOST_MARK) return item.name
   return `Item ${typeof item.id === 'number' ? item.id : index + 1}`
 }
 </script>

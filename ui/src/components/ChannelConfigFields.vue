@@ -14,7 +14,8 @@
     </div>
     <div class="form-group">
       <label>Subject (optional):</label>
-      <input v-model="fields.subject" class="form-input" data-testid="channel-subject" />
+      <p v-if="isLost('subject')" class="lost" data-testid="channel-lost-subject">{{ textNote('subject', fields.subject) }}</p>
+      <input v-model="fields.subject" class="form-input" data-testid="channel-subject" @input="keep.subject = false" />
     </div>
   </template>
   <template v-else-if="type === 'webhook'">
@@ -112,11 +113,19 @@
     </div>
     <div class="form-group">
       <label>Channel (optional):</label>
-      <input v-model="fields.slackChannel" class="form-input" placeholder="#alerts" data-testid="channel-slack-channel" />
+      <p v-if="isLost('channel')" class="lost" data-testid="channel-lost-channel">{{ textNote('channel', fields.slackChannel) }}</p>
+      <input
+        v-model="fields.slackChannel"
+        class="form-input"
+        placeholder="#alerts"
+        data-testid="channel-slack-channel"
+        @input="keep.channel = false"
+      />
     </div>
     <div class="form-group">
       <label>Username (optional):</label>
-      <input v-model="fields.slackUsername" class="form-input" data-testid="channel-slack-username" />
+      <p v-if="isLost('username')" class="lost" data-testid="channel-lost-username">{{ textNote('username', fields.slackUsername) }}</p>
+      <input v-model="fields.slackUsername" class="form-input" data-testid="channel-slack-username" @input="keep.username = false" />
     </div>
   </template>
 </template>
@@ -149,6 +158,8 @@ const NOT_SAVED = 'Not saved here. Type it again.'
 // An optional lost value can be let go: its "keep" is then off, and nothing is sent for it.
 const DROPPED = 'Removed when you save.'
 const isLost = (slot: string) => lostAt(props.lost, slot)
+// An optional lost text stays while its box is not typed in, and is removed where it is left empty.
+const textNote = (slot: string, text: string) => (props.keep[slot] || text.trim() ? NOT_SAVED : DROPPED)
 </script>
 
 <style scoped>
