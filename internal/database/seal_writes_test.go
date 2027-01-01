@@ -53,6 +53,17 @@ func testSealWrites(t *testing.T, db *gorm.DB, keyed bool) {
 		for form, write := range forms {
 			for kind, value := range values {
 				require.NoError(t, write(column, value), "%s %s of a %s", column.name, form, kind)
+				// SQLite keeps a text and bytes apart: a key changes nothing of that.
+				if db.Name() == "sqlite" {
+					var stored string
+					require.NoError(t, db.Raw("SELECT typeof("+column.column+") FROM "+column.table+
+						" WHERE "+column.key+" = ?", column.id).Row().Scan(&stored))
+					want := "text"
+					if kind == "bytes" || kind == "raw" {
+						want = "blob"
+					}
+					assert.Equal(t, want, stored, "%s %s of a %s", column.name, form, kind)
+				}
 				check(column, form+" of a "+kind)
 				assert.Equal(t, sealText, text, "the caller's value changed")
 			}

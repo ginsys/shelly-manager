@@ -71,13 +71,21 @@ func checkEncryptedUpload(t *testing.T, cfg provider.DatabaseConfig, hideFile bo
 		assert.False(t, sealed)
 		assert.Equal(t, own.Content, rig.download(t, ownID))
 
-		damaged := cfg.Key.SealFile([]byte("made-up bytes"), false)
-		damaged[len(damaged)-1] ^= 1
-		require.NoError(t, rig.manager.GetDB().Model(&database.ExportContent{}).
-			Where("export_id = ?", ownID).Update("content", damaged).Error)
-		got := rig.call(t, http.MethodGet, "/api/v1/export/backup/"+ownID+"/download", nil)
-		assert.Equal(t, http.StatusUnprocessableEntity, got.Code)
-		assert.Contains(t, got.Body.String(), "This file is damaged or is no backup.")
+		// Damaged in the encrypted part, or in the first line: its end, or the id of the key.
+		for what, damage := range map[string]func(file []byte){
+			"the last byte":         func(file []byte) { file[len(file)-1] ^= 1 },
+			"the end of the line":   func(file []byte) { file[bytes.IndexByte(file, '\n')] = ' ' },
+			"an id that is no such": func(file []byte) { copy(file[len("shelly-enc:v1 "):], "made-up!") },
+		} {
+			damaged := cfg.Key.SealFile([]byte("made-up bytes"), false)
+			damage(damaged)
+			require.NoError(t, rig.manager.GetDB().Model(&database.ExportContent{}).
+				Where("export_id = ?", ownID).Update("content", damaged).Error)
+			got := rig.call(t, http.MethodGet, "/api/v1/export/backup/"+ownID+"/download", nil)
+			assert.Equal(t, http.StatusUnprocessableEntity, got.Code, what)
+			assert.Contains(t, got.Body.String(), "This file is damaged or is no backup.", what)
+			assert.NotContains(t, got.Body.String(), "made-up!", what)
+		}
 
 		removed := rig.call(t, http.MethodDelete, "/api/v1/export/backup/"+ownID, nil)
 		require.Less(t, removed.Code, 300, removed.Body.String())

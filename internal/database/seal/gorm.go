@@ -105,6 +105,7 @@ func (now carried) seal(stmt *gorm.Statement, column string, value any) any {
 		return value
 	}
 	var text []byte
+	asBytes := false // stays bytes: SQLite keeps a text and bytes apart
 	switch v := value.(type) {
 	case nil:
 		return nil
@@ -116,9 +117,9 @@ func (now carried) seal(stmt *gorm.Statement, column string, value any) any {
 	case string:
 		text = []byte(v)
 	case []byte:
-		text = v
+		text, asBytes = v, true
 	case json.RawMessage:
-		text = v
+		text, asBytes = v, true
 	default:
 		if sealsItself(value) {
 			return value
@@ -129,7 +130,11 @@ func (now carried) seal(stmt *gorm.Statement, column string, value any) any {
 	if len(text) == 0 {
 		return value
 	}
-	return string(now.key.SealText(text, RulesFor(now.table, column)))
+	sealed := now.key.SealText(text, RulesFor(now.table, column))
+	if asBytes {
+		return sealed
+	}
+	return string(sealed)
 }
 
 // sealsItself reports whether value is gorm's wrapper of a value that the sealing serializer encrypts

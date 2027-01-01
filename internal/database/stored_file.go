@@ -45,7 +45,8 @@ func passFile(tx *gorm.DB, id string, old, key *seal.Key) error {
 	if old != nil {
 		var err error
 		if data, err = old.OpenFile(data); err != nil {
-			return nil // not encrypted with it: a file of the server, or of a key that is gone
+			// Not opened by it: a file of the server, of a key that is gone, or a damaged one. It stays.
+			return nil
 		}
 	}
 	sealed := SealStoredFile(key, data)

@@ -3,6 +3,7 @@ package seal
 import (
 	"bytes"
 	"slices"
+	"strings"
 )
 
 // A stored file is one line of text, which says that it is encrypted and with which key, and then the
@@ -27,14 +28,21 @@ func (k *Key) SealFile(data []byte, withoutPasswords bool) []byte {
 	return k.aead.Seal(buffer[:fileHead], nil, buffer[fileHead:], head)
 }
 
+// Marked reports whether the bytes start as a stored file that is encrypted whole does.
+func Marked(start []byte) bool { return bytes.HasPrefix(start, []byte(fileMark)) }
+
 // FileKey reads the line at the start of a stored file: the id of its key, and whether it was noted to
 // hold no password. sealed is false for bytes that have no such line.
 func FileKey(start []byte) (id string, withoutPasswords, sealed bool) {
-	if len(start) < fileHead || !bytes.HasPrefix(start, []byte(fileMark)) ||
-		start[fileHead-3] != ' ' || start[fileHead-1] != '\n' {
+	if len(start) < fileHead || !Marked(start) || start[fileHead-3] != ' ' || start[fileHead-1] != '\n' {
 		return "", false, false
 	}
-	return string(start[len(fileMark) : len(fileMark)+8]), start[fileHead-2] == '1', true
+	// The id goes into messages: it is shown only where it has the form of one.
+	id = string(start[len(fileMark) : len(fileMark)+8])
+	if strings.Trim(id, "0123456789abcdef") != "" {
+		return "", false, false
+	}
+	return id, start[fileHead-2] == '1', true
 }
 
 // OpenFile returns the file that SealFile encrypted. It uses the memory of sealed.

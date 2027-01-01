@@ -116,9 +116,14 @@ func (s *ProvisionerStore) GiveUpJoined(ctx context.Context, row uint, since int
 		if result.Error != nil || result.RowsAffected == 0 {
 			return result.Error
 		}
-		// A write of its own, after the row is this transaction's: an expression cannot be encrypted.
-		return tx.Model(&ProvisioningSessionDevice{}).Where("id = ? AND choice <> ?", row, "").
-			Update("choice", removedChoice).Error
+		// Writes of their own, after the row is this transaction's: an expression cannot be encrypted.
+		if err := tx.Model(&ProvisioningSessionDevice{}).Where("id = ? AND choice <> ?", row, "").
+			Update("choice", removedChoice).Error; err != nil {
+			return err
+		}
+		// A row from before the column has NULL there, and is left with the empty text.
+		return tx.Model(&ProvisioningSessionDevice{}).Where("id = ? AND choice IS NULL", row).
+			Update("choice", "").Error
 	})
 }
 
