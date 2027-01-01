@@ -184,9 +184,11 @@ func TestSeal_EveryColumnIsSealedOrListed(t *testing.T) {
 	}
 }
 
-// madeBySQL are the text columns of the tables that the upgrade makes with SQL, which no model holds.
+// madeBySQL are the text columns of the tables that the upgrade makes beside the models. The key row holds
+// the short id of the key and a known word that is encrypted already.
 var madeBySQL = map[string]bool{
 	"running_servers.id": true, "running_servers.version": true, "running_servers.host": true, "schema_steps.name": true,
+	"encryption_key.key_id": true, "encryption_key.word": true,
 }
 
 // textColumns are the columns of an SQLite database that hold text or bytes, as "table.column".
