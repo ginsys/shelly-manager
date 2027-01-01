@@ -35,8 +35,9 @@ restore it:
 A notification channel of the same name gets the saved value of each such part that the backup's
 channel has, also where that value was another when the backup was made: a webhook's address,
 secret and headers; a Slack channel's webhook address, but not where its user name differs; an
-email channel's recipients, only where there are as many as in the backup. What is not kept is
-named.
+email channel's recipients, only where there are as many as in the backup. A list of texts, such as
+recipients, of which only some entries could be filled stays without all of them. What is not kept
+is named.
 
 These checks are made for a file that Shelly Manager wrote and nobody changed. A changed file can
 name other servers, so restore only a file you trust.
