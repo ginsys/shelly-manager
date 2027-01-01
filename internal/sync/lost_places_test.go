@@ -31,6 +31,8 @@ func lostInstallation() *madeUp {
 				DesiredConfig: `{"wifi":{"password":"own-word"}}`},
 			// The login as older versions wrote it.
 			{IP: "192.0.2.2", Name: "hall", Settings: `{"gen":1,"auth":{"username":"admin","password":"old-word"}}`},
+			// Saving a login does not replace this one, so no line: a person could not end it.
+			{IP: "192.0.2.3", Name: "porch", Settings: `{"gen":1,"auth":{"pass":"other-word"}}`},
 		},
 		typed: map[string]string{"AA0000000001": `{"mqtt":{"pass":"read-mqtt"}}`},
 		templates: []configuration.ConfigTemplate{
