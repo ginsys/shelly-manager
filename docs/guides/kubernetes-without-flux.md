@@ -492,9 +492,9 @@ starts. Do not upgrade as above, but so:
    kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again some
-   seconds after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
-   enter again could not be loaded".
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again half
+   a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   enter again could not be loaded". By then the page has its answer or has given up.
 
 To replace the key later, see [Replace the encryption key](kubernetes-upgrade-and-recovery.md#replace-the-encryption-key),
 with these differences:
@@ -535,8 +535,9 @@ example a quota of your namespace.
 For that restore, keep the files of the older version, and go back with the backup you made before the
 upgrade. Everything written after the backup is lost.
 
-1. Stop the server, and every other server and command that uses this database. Wait until the second command
-   shows no pod:
+1. Stop the server, and every other server and command that uses this database. Stop a Wi-Fi agent too, and
+   cancel the old set-ups before you start it again: [why](kubernetes-upgrade-and-recovery.md#restore). Wait until
+   the second command shows no pod:
 
    ```sh
    kubectl -n shelly-manager scale deployment/shelly-manager --replicas=0 &&

@@ -75,8 +75,9 @@ Follow Go back of your install: [Docker](docker.md#go-back), [Linux](linux.md#go
 For another install with SQLite the way is the same. It goes back to v0.7.0-beta.1 or later, the first with the
 `restore` command:
 
-1. Stop the manager, and every other command that uses this database. Check that your backup file from before
-   the upgrade is there.
+1. Stop the manager, and every other command that uses this database. Stop a Wi-Fi agent too, and cancel the old
+   set-ups before you start it again: a restored database holds again those that waited at the backup. Check that
+   your backup file from before the upgrade is there.
 2. Move the database file and the files beside it (`shelly.db*`) into a new folder on the same volume. Delete
    nothing.
 3. Pin the previous tag for both images, as above.
@@ -86,5 +87,5 @@ For another install with SQLite the way is the same. It goes back to v0.7.0-beta
 
 Everything written after the backup is lost.
 
-**Pinning the previous tag alone is not a rollback.** An older manager does not run on a database that a newer
-one has upgraded, and v0.7.0-beta.0 does not even notice such a database. So restore the backup.
+**Pinning the previous tag alone is not a rollback** after the upgrade that encrypts the passwords: an older
+manager refuses that database, and v0.7.0-beta.0 does not even notice the change. So restore the backup.

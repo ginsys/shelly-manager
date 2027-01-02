@@ -112,8 +112,8 @@ starts. Do not upgrade as above, but so:
    `kubectl -n shelly-manager describe secret shelly-manager-encryption` shows its entries, not their values. Where
    its `encryption-key` is your key, go on. Otherwise write your key into it: make `keys.yaml` with the
    `encryption-key` line alone and run the patch, as in [Replace the encryption key](#replace-the-encryption-key),
-   step 2, or change it in Git where a tool writes the Secret from there. Where it lists `encryption-key-old` too,
-   take that out with the command of step 5 there.
+   step 2. Where it lists `encryption-key-old` too, take that out with the command of step 5 there. Where a tool
+   writes the Secret from Git, make both changes in Git instead, or the tool puts the old content back.
 
 3. Set `stopped: true`, and wait until no server pod is left. Stop every other server and command that uses this
    database too.
@@ -133,9 +133,9 @@ starts. Do not upgrade as above, but so:
    kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again some
-   seconds after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
-   enter again could not be loaded".
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again half
+   a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   enter again could not be loaded". By then the page has its answer or has given up.
 
 ## Replace the encryption key
 
@@ -240,7 +240,8 @@ database, it does not become ready. Then restore the backup you made before the 
 
 The older version restores the backup itself, with its own `restore-job.yaml`, and the upgraded database moves
 aside first. Nothing is deleted. This needs v0.7.0-beta.1 or later. Follow [Restore SQLite](#restore-sqlite), with
-the package of the older version, and in `restore-job.yaml` put these lines in place of `command` and `args`:
+the package of the older version. The Job of v0.7.0-beta.10 or older has no lines for a key: what step 2 there
+says about keys is not for it. In its `restore-job.yaml` put these lines in place of `command` and `args`:
 
 ```yaml
           command: ["sh", "-c"]
