@@ -74,11 +74,16 @@ func TestOpenUpload(t *testing.T) {
 		"a table is missing":                   {[]string{"DROP TABLE config_templates"}, ErrNotWholeBackup},
 		"no list of servers":                   {[]string{"DROP TABLE server_requirement"}, ErrNotWholeBackup},
 		"no table of the key":                  {[]string{"DROP TABLE encryption_key"}, ErrNotWholeBackup},
-		"a column of the key table is missing": {[]string{"ALTER TABLE encryption_key DROP COLUMN word"}, ErrNotWholeBackup},
-		"a trigger":                            {[]string{"CREATE TRIGGER t AFTER INSERT ON devices BEGIN DELETE FROM config_templates; END"}, ErrForeignObject},
-		"a view":                               {[]string{"CREATE VIEW v AS SELECT 1"}, ErrForeignObject},
-		"a virtual table":                      {[]string{"CREATE VIRTUAL TABLE v USING fts5(a)"}, ErrForeignObject},
-		"from a newer version":                 {[]string{"INSERT INTO schema_steps (number, name, finished_at) VALUES (999, 'later', 0)"}, ErrNewerDatabase},
+		// Renamed, not dropped: SQLite drops no primary key column.
+		"no id of the key":     {[]string{"ALTER TABLE encryption_key RENAME COLUMN id TO gone"}, ErrNotWholeBackup},
+		"no key id of the key": {[]string{"ALTER TABLE encryption_key RENAME COLUMN key_id TO gone"}, ErrNotWholeBackup},
+		"no word of the key":   {[]string{"ALTER TABLE encryption_key RENAME COLUMN word TO gone"}, ErrNotWholeBackup},
+		"no cleanup mark of the key": {[]string{"ALTER TABLE encryption_key RENAME COLUMN cleanup_owed TO gone"},
+			ErrNotWholeBackup},
+		"a trigger":            {[]string{"CREATE TRIGGER t AFTER INSERT ON devices BEGIN DELETE FROM config_templates; END"}, ErrForeignObject},
+		"a view":               {[]string{"CREATE VIEW v AS SELECT 1"}, ErrForeignObject},
+		"a virtual table":      {[]string{"CREATE VIRTUAL TABLE v USING fts5(a)"}, ErrForeignObject},
+		"from a newer version": {[]string{"INSERT INTO schema_steps (number, name, finished_at) VALUES (999, 'later', 0)"}, ErrNewerDatabase},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.ErrorIs(t, openUpload(t, wholeBackup(t, c.change...)), c.want)
