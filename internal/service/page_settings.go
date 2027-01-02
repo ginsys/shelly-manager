@@ -99,8 +99,9 @@ func (s *ShellyService) PageSettings(ctx context.Context) ([]PageSetting, error)
 	return settings, nil
 }
 
-// SetPageSetting stores a value that a person set on the page.
-func (s *ShellyService) SetPageSetting(name, value string) error {
+// SetPageSetting stores a value that a person set on the page. A request that has ended writes nothing;
+// a value that was written counts in the log whether or not the request has ended since.
+func (s *ShellyService) SetPageSetting(ctx context.Context, name, value string) error {
 	check, err := s.changeable(name)
 	if err != nil {
 		return err
@@ -108,7 +109,7 @@ func (s *ShellyService) SetPageSetting(name, value string) error {
 	if value, err = check(value); err != nil {
 		return err
 	}
-	if err := database.SavePageSetting(s.DB.GetDB(), name, value); err != nil {
+	if err := database.SavePageSetting(s.DB.GetDB().WithContext(ctx), name, value); err != nil {
 		return err
 	}
 	// Before the level applies: a change to error leaves its own line behind. A sealed value never goes here.
@@ -119,11 +120,11 @@ func (s *ShellyService) SetPageSetting(name, value string) error {
 }
 
 // ResetPageSetting removes the value set on the page: the default counts again.
-func (s *ShellyService) ResetPageSetting(name string) error {
+func (s *ShellyService) ResetPageSetting(ctx context.Context, name string) error {
 	if _, err := s.changeable(name); err != nil {
 		return err
 	}
-	if err := database.DeletePageSetting(s.DB.GetDB(), name); err != nil {
+	if err := database.DeletePageSetting(s.DB.GetDB().WithContext(ctx), name); err != nil {
 		return err
 	}
 	s.ApplyLogLevel()

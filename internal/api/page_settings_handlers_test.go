@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -128,6 +129,18 @@ func TestPageSettings_Routes(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, refused.Code, refused.Body.String())
 	found, _ = settings(t, s.call(http.MethodGet, "/api/v1/admin/settings", settingsAdmin, ""))
 	assert.Equal(t, "198.51.100.0/24 (set_on_page)", found["discovery.networks"])
+
+	// A save or a reset whose request has ended writes nothing.
+	gone, end := context.WithCancel(context.Background())
+	end()
+	for method, handle := range map[string]http.HandlerFunc{
+		http.MethodPut: s.handler.SetPageSetting, http.MethodDelete: s.handler.ResetPageSetting,
+	} {
+		late := httptest.NewRequest(method, "/", strings.NewReader(`{"value":"203.0.113.0/24"}`)).WithContext(gone)
+		handle(httptest.NewRecorder(), mux.SetURLVars(late, map[string]string{"name": "discovery.networks"}))
+		found, _ = settings(t, s.call(http.MethodGet, "/api/v1/admin/settings", settingsAdmin, ""))
+		assert.Equal(t, "198.51.100.0/24 (set_on_page)", found["discovery.networks"], method)
+	}
 
 	found, _ = settings(t, s.call(http.MethodDelete, "/api/v1/admin/settings/discovery.networks", settingsAdmin, ""))
 	assert.Equal(t, "192.0.2.0/24 (default)", found["discovery.networks"])
