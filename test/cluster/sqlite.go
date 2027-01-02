@@ -26,9 +26,9 @@ type sqlite struct {
 // jobCommand is what restore-job.yaml runs, up to its environment.
 var jobCommand = regexp.MustCompile(`(?s)command: \["/app/shelly-manager"\].*?\n          env:`)
 
-// asideCommand is what the Job runs to go back: the upgraded database moves aside first, so the restore finds none
-// and leaves a backup from before encryption as it is. The test's older server has no restore of its own, so the
-// newer image runs it here.
+// asideCommand is what the test has the Job run to go back: the upgraded database moves aside first, so the
+// restore finds none and leaves a backup from before encryption as it is. The test's older server has no restore
+// of its own, so the newer image runs it here.
 func asideCommand(file, folder string) string {
 	return `command: ["sh", "-c"]
           args:
@@ -48,6 +48,7 @@ func (d *sqlite) proofs() []proof {
 		{"stop and start", 10 * time.Minute, s.stopAndStart},
 		{"refused upgrade", 10 * time.Minute, d.refusedUpgrade},
 		{"interrupted upgrade", 20 * time.Minute, s.interruptedUpgrade},
+		{"restore with the Job as shipped", 20 * time.Minute, d.shippedRestore},
 		{"go back from a backup", 20 * time.Minute, s.goBack},
 		{"remove and install again", 15 * time.Minute, s.removeAndInstall},
 		// Last: it turns on TLS in the pod, and the proofs before it call the server over HTTP.
@@ -191,8 +192,9 @@ spec:
 	return func(ctx context.Context) error { return s.k.remove(ctx, []string{"pod/hold"}) }, err
 }
 
-// restore goes back to one backup file with restore-job.yaml on the volume, as the guide says.
-func (d *sqlite) restore(ctx context.Context, packageDir, file string) error {
+// restore puts one backup file back with restore-job.yaml on the volume. With aside, the Job first moves the
+// upgraded database away; without it the Job runs as the package holds it.
+func (d *sqlite) restore(ctx context.Context, packageDir, file string, aside bool) error {
 	s := d.s
 	path := filepath.Join(packageDir, "restore-job.yaml")
 	job, err := os.ReadFile(path)
@@ -204,11 +206,13 @@ func (d *sqlite) restore(ctx context.Context, packageDir, file string) error {
 	if !strings.Contains(manifest, "image: "+serverImage(inCluster, s.tag)) || !strings.Contains(manifest, "/"+file) {
 		return errors.New("restore-job.yaml does not have the image of the version or the file name")
 	}
-	if !jobCommand.MatchString(manifest) {
-		return errors.New("restore-job.yaml does not have the command the guide replaces")
+	if aside {
+		if !jobCommand.MatchString(manifest) {
+			return errors.New("restore-job.yaml does not have the command the test replaces")
+		}
+		d.moved++
+		manifest = jobCommand.ReplaceAllLiteralString(manifest, asideCommand(file, fmt.Sprintf("/data/upgraded-%d", d.moved)))
 	}
-	d.moved++
-	manifest = jobCommand.ReplaceAllLiteralString(manifest, asideCommand(file, fmt.Sprintf("/data/upgraded-%d", d.moved)))
 	// The release folder keeps its file as it came: a later restore reads it again.
 	path = filepath.Join(s.e.dir, "restore-job.yaml")
 	if err = os.WriteFile(path, []byte(manifest), 0o600); err != nil {
@@ -267,7 +271,42 @@ func (d *sqlite) stopAndRestore(ctx context.Context) (string, error) {
 	if err = s.stop(ctx); err != nil {
 		return "", err
 	}
-	return "restored " + d.copied + " with restore-job.yaml", d.restore(ctx, dir, onVolume)
+	return "restored " + d.copied + " with restore-job.yaml", d.restore(ctx, dir, onVolume, true)
+}
+
+// shippedRestore runs restore-job.yaml as the package holds it, over the encrypted database. The restore gives the
+// backup from before encryption this server's key itself, so the server started on it finds nothing to encrypt.
+func (d *sqlite) shippedRestore(ctx context.Context) (string, error) {
+	s := d.s
+	dir, err := s.e.pull(ctx, s.tag)
+	if err != nil {
+		return "", err
+	}
+	if err = s.record(ctx, upgraded); err != nil {
+		return "", err
+	}
+	if err = s.stop(ctx); err != nil {
+		return "", err
+	}
+	if err = d.restore(ctx, dir, d.copied, false); err != nil {
+		return "", err
+	}
+	if err = s.start(ctx); err != nil {
+		return "", err
+	}
+	pods, err := s.serverPods(ctx)
+	if err != nil || len(pods) != 1 {
+		return "", fmt.Errorf("expected one server pod: %d %w", len(pods), err)
+	}
+	log, err := s.k.ns(ctx, "logs", pods[0].Metadata.Name)
+	if err == nil && strings.Contains(log, encrypted) {
+		err = errors.New("the server encrypted at its start: the restore left the backup readable")
+	}
+	if err != nil {
+		return "", err
+	}
+	there, gone := s.restored()
+	return "restored " + d.copied + " with the Job as shipped, nothing left to encrypt", s.records(ctx, there, gone)
 }
 
 func (d *sqlite) stayed(ctx context.Context) error {

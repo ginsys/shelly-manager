@@ -757,7 +757,7 @@ func (s *installation) interruptedUpgrade(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	finished := false
+	finished, sealed := false, false
 	for _, p := range pods {
 		if p.Metadata.Name == victim {
 			return "", fmt.Errorf("the killed pod %s is still there", victim)
@@ -767,11 +767,12 @@ func (s *installation) interruptedUpgrade(ctx context.Context) (string, error) {
 			return "", err
 		}
 		finished = finished || finishedStep4(log)
+		sealed = sealed || strings.Contains(log, encrypted)
 	}
-	if !finished {
-		return "", errors.New("no new pod says it finished step 4 (websocket keys)")
+	if !finished || !sealed {
+		return "", fmt.Errorf("the new pods did not both finish step 4 (%t) and encrypt what is stored (%t)", finished, sealed)
 	}
-	return fmt.Sprintf("killed while it waited for the lock (exit code %d); the next pod finished step 4", end.ExitCode),
+	return fmt.Sprintf("killed while it waited for the lock (exit code %d); the next pod finished step 4 and encrypted", end.ExitCode),
 		s.records(ctx, []string{installed}, nil)
 }
 
