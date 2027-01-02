@@ -56,8 +56,8 @@ func TestPageSettings_TheNextSearchUsesThem(t *testing.T) {
 	search(t, server, "", "")
 	assert.Equal(t, asked{[]string{"192.0.2.0/24"}, 5 * time.Second}, *last)
 
-	require.NoError(t, server.SetPageSetting(SettingNetworks, "198.51.100.0/24,\n203.0.113.0/28"))
-	require.NoError(t, server.SetPageSetting(SettingTimeout, " 9 "))
+	require.NoError(t, server.SetPageSetting(context.Background(), SettingNetworks, "198.51.100.0/24,\n203.0.113.0/28"))
+	require.NoError(t, server.SetPageSetting(context.Background(), SettingTimeout, " 9 "))
 	set := asked{[]string{"198.51.100.0/24", "203.0.113.0/28"}, 9 * time.Second}
 	search(t, server, "", "")
 	assert.Equal(t, set, *last)
@@ -70,8 +70,8 @@ func TestPageSettings_TheNextSearchUsesThem(t *testing.T) {
 	search(t, restarted, "", "")
 	assert.Equal(t, set, *last)
 
-	require.NoError(t, restarted.ResetPageSetting(SettingNetworks))
-	require.NoError(t, restarted.ResetPageSetting(SettingTimeout))
+	require.NoError(t, restarted.ResetPageSetting(context.Background(), SettingNetworks))
+	require.NoError(t, restarted.ResetPageSetting(context.Background(), SettingTimeout))
 	search(t, restarted, "", "")
 	assert.Equal(t, asked{[]string{"192.0.2.0/24"}, 5 * time.Second}, *last)
 }
@@ -82,8 +82,8 @@ func TestPageSettings_ARunningSearchKeepsItsValues(t *testing.T) {
 	run, err := server.StartDeviceSearch("auto", "", "")
 	require.NoError(t, err)
 	require.NotNil(t, run)
-	require.NoError(t, server.SetPageSetting(SettingNetworks, "198.51.100.0/24"))
-	require.NoError(t, server.SetPageSetting(SettingTimeout, "9"))
+	require.NoError(t, server.SetPageSetting(context.Background(), SettingNetworks, "198.51.100.0/24"))
+	require.NoError(t, server.SetPageSetting(context.Background(), SettingTimeout, "9"))
 	run()
 	assert.Equal(t, asked{[]string{"192.0.2.0/24"}, 5 * time.Second}, *last)
 }
@@ -115,8 +115,8 @@ func TestPageSettings_TheConfigurationWins(t *testing.T) {
 	}, settings)
 	for _, name := range []string{SettingNetworks, SettingTimeout, SettingLogLevel} {
 		var fixed FixedSettingError
-		assert.True(t, errors.As(server.SetPageSetting(name, "1"), &fixed), "set %s", name)
-		assert.True(t, errors.As(server.ResetPageSetting(name), &fixed), "reset %s", name)
+		assert.True(t, errors.As(server.SetPageSetting(context.Background(), name, "1"), &fixed), "set %s", name)
+		assert.True(t, errors.As(server.ResetPageSetting(context.Background(), name), &fixed), "reset %s", name)
 	}
 }
 
@@ -124,8 +124,8 @@ func TestPageSettings_Refusals(t *testing.T) {
 	db := createTestDB(t)
 	server := NewService(db, pageConfig())
 	for _, name := range []string{"discovery.enable_mdns", "security.admin_api_key", ""} {
-		assert.ErrorIs(t, server.SetPageSetting(name, "1"), ErrNoPageSetting, name)
-		assert.ErrorIs(t, server.ResetPageSetting(name), ErrNoPageSetting, name)
+		assert.ErrorIs(t, server.SetPageSetting(context.Background(), name, "1"), ErrNoPageSetting, name)
+		assert.ErrorIs(t, server.ResetPageSetting(context.Background(), name), ErrNoPageSetting, name)
 	}
 	for name, values := range map[string][]string{
 		SettingNetworks: {"", " ,\n", "192.168.1.1", "-1", "192.168.1.0/33", "2001:db8::/64", "192.168.1.0/24, x",
@@ -135,7 +135,7 @@ func TestPageSettings_Refusals(t *testing.T) {
 	} {
 		for _, value := range values {
 			var refused SettingValueError
-			assert.True(t, errors.As(server.SetPageSetting(name, value), &refused), "%s %.40q", name, value)
+			assert.True(t, errors.As(server.SetPageSetting(context.Background(), name, value), &refused), "%s %.40q", name, value)
 		}
 	}
 	stored, err := database.PageSettings(db.GetDB())
@@ -165,7 +165,7 @@ func TestPageSettings_ALookDoesNotUndoASave(t *testing.T) {
 	looked, saved := make(chan struct{}), make(chan error, 1)
 	go func() { server.ApplyLogLevel(); close(looked) }()
 	<-read
-	go func() { saved <- server.SetPageSetting(SettingLogLevel, "error") }()
+	go func() { saved <- server.SetPageSetting(context.Background(), SettingLogLevel, "error") }()
 	select {
 	case early := <-saved: // a save that does not wait for the look has ended long before this
 		saved <- early
@@ -203,9 +203,9 @@ func TestPageSettings_TheLogLevel(t *testing.T) {
 	require.NoError(t, database.SavePageSetting(db.GetDB(), SettingLogLevel, "debug")) // by another server
 	server.ApplyLogLevel()
 	derived.Debug("taken over")
-	require.NoError(t, server.SetPageSetting(SettingLogLevel, "error"))
+	require.NoError(t, server.SetPageSetting(context.Background(), SettingLogLevel, "error"))
 	derived.Warn("quiet")
-	require.NoError(t, server.ResetPageSetting(SettingLogLevel))
+	require.NoError(t, server.ResetPageSetting(context.Background(), SettingLogLevel))
 	derived.Info("back")
 	derived.Debug("not again")
 	assert.False(t, written("before"))

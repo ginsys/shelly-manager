@@ -61,7 +61,7 @@ func (h *Handler) SetPageSetting(w http.ResponseWriter, r *http.Request) {
 		h.responseWriter().WriteValidationError(w, r, `Invalid JSON request body: {"value": "..."} is needed`)
 		return
 	}
-	if err := h.Service.SetPageSetting(mux.Vars(r)["name"], *in.Value); err != nil {
+	if err := h.Service.SetPageSetting(r.Context(), mux.Vars(r)["name"], *in.Value); err != nil {
 		h.writePageSettingError(w, r, err)
 		return
 	}
@@ -70,7 +70,7 @@ func (h *Handler) SetPageSetting(w http.ResponseWriter, r *http.Request) {
 
 // ResetPageSetting handles DELETE /api/v1/admin/settings/{name}: the default counts again.
 func (h *Handler) ResetPageSetting(w http.ResponseWriter, r *http.Request) {
-	if err := h.Service.ResetPageSetting(mux.Vars(r)["name"]); err != nil {
+	if err := h.Service.ResetPageSetting(r.Context(), mux.Vars(r)["name"]); err != nil {
 		h.writePageSettingError(w, r, err)
 		return
 	}
