@@ -150,7 +150,7 @@ With `postgres`, `cnpg` and `mysql` also:
 
 | Proof | What it checks |
 | --- | --- |
-| upgrade | after a stop the new version upgrades the database and encrypts the stored passwords |
+| upgrade | after a stop the new version upgrades the database and logs that it encrypted what is stored |
 | scale to 3, upgrade with 3 pods | three pods, counted by their PodDisruptionBudget; after a stop they upgrade the database |
 | replace 3 pods under load | on the encrypted database no request fails while the pods are replaced |
 

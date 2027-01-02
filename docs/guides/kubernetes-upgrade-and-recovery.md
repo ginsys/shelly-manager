@@ -163,9 +163,9 @@ Where your Secret has another name (`encryptionKeySecret`), write that name in t
 
 **If the present key is lost,** you need its id. In step 2, write only the new key in `keys.yaml`, without the
 `encryption-key-old` line, and start one server as in step 3. It refuses to start, and its log names the id of
-the lost key. Set `stopped: true` again. The next start removes what only the lost key opens: the stored
-passwords and other secrets. Set-up tasks that are not finished fail, and stored export files made with that key
-stay closed. To go on, patch the Secret again, now with `encryption-key-old: "lost:<id>"`, and do steps 3 to 5.
+the lost key. Set `stopped: true` again. Going on removes what only the lost key opens: the stored passwords and
+other secrets. Set-up tasks that are not finished fail, and stored export files made with that key stay closed. To
+go on, patch the Secret again, now with `encryption-key-old: "lost:<id>"`, and do steps 3 to 5.
 
 ## Stop, change, start
 
@@ -216,9 +216,9 @@ The rest of this section restores with the server stopped. Restore that way only
 A restore does not check which version made the backup. A server that is too old for the restored database does
 not start and says so: set the newer tag again.
 
-A PostgreSQL or MySQL dump holds the passwords encrypted with the key of its time. Where you have replaced the
-key since, put that older key in the Secret as `encryption-key-old` before the server starts, as in
-[Replace the encryption key](#replace-the-encryption-key).
+A PostgreSQL or MySQL dump of an encrypted database holds the passwords encrypted with the key of its time. Where
+you have replaced the key since, put that older key in the Secret as `encryption-key-old` before the server starts,
+as in [Replace the encryption key](#replace-the-encryption-key).
 
 **Stop the Wi-Fi agent too, in the cluster or outside it.** `stopped` does not stop it. A restored database holds
 again the tasks that waited when you made the backup, with their Wi-Fi passwords, and an agent runs them as soon
