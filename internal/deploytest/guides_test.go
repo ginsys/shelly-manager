@@ -32,6 +32,13 @@ func TestGuideExamples(t *testing.T) {
 		for _, block := range yamlBlock.FindAllStringSubmatch(text, -1) {
 			body := unindent(block)
 			for _, doc := range Documents(t, body) {
+				// A patch of the key's Secret is no parameter: its entries are those that the server takes.
+				if entries, patch := doc.Get("stringData").(map[string]any); patch && doc.Kind() == "" {
+					for entry := range entries {
+						assert.Contains(t, []string{"encryption-key", "encryption-key-old"}, entry, "%s", name)
+					}
+					continue
+				}
 				params := map[string]any(nil)
 				switch {
 				case doc.Kind() == "ResourceSetInputProvider":
