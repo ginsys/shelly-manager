@@ -419,13 +419,19 @@ func (r *direct) upgrade(ctx context.Context) (string, error) {
 	if err := r.s.backup(ctx); err != nil {
 		return "", err
 	}
-	// As the guide says for the first start with a key: no older server runs beside the new one.
-	if r.s.replicas() > 1 {
-		if err := r.stop(ctx); err != nil {
-			return "", err
-		}
+	if err := r.stopSeveral(ctx); err != nil {
+		return "", err
 	}
 	return r.newVersion(ctx)
+}
+
+// stopSeveral is what the guide says for the first start with a key: no older server runs beside the new one.
+// One pod is replaced without it.
+func (r *direct) stopSeveral(ctx context.Context) error {
+	if r.s.replicas() == 1 {
+		return nil
+	}
+	return r.stop(ctx)
 }
 
 // olderFiles is "Go back": stop, restore the backup from before the upgrade, then the older files. Then the newer
@@ -442,6 +448,11 @@ func (r *direct) olderFiles(ctx context.Context) (string, error) {
 		r.s.tag = version
 		if err := r.get(ctx, version); err != nil {
 			return "", err
+		}
+		if version == next {
+			if err := r.stopSeveral(ctx); err != nil {
+				return "", err
+			}
 		}
 		if err := r.apply(ctx); err != nil {
 			return "", err
