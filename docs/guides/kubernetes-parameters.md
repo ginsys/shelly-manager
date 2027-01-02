@@ -116,8 +116,8 @@ refused. So is `opnsenseSecret`.
   and then it is yours: no later release or parameter changes it. Change its size, version or backup on the
   `Cluster` object `shelly-manager-db` itself. With one instance, all server pods are without a database while
   its node is down.
-- **MySQL**, external: version 8.0.17 or later, with InnoDB tables. MariaDB is refused. The server cannot check a certificate of a
-  private CA.
+- **MySQL**, external: version 8.0.17 or later, with InnoDB tables. MariaDB is refused. The server cannot
+  check a certificate of a private CA.
 
 **Backups added after the database was created.** First add the Barman Cloud plugin to `spec.plugins` of the
 `Cluster` object, with `name: barman-cloud.cloudnative-pg.io`, `isWALArchiver: true` and

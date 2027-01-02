@@ -362,7 +362,7 @@ func columnKeeps(t *testing.T, db *gorm.DB) map[string]string {
 }
 
 // beforeTheSwitch gives db a shape from before the step: no key table, no record of the step, and on
-// MySQL every sealed column of type TEXT, one of them with a collation and a comment of its own.
+// MySQL every sealed column of type TEXT, one of them with a collation, a default and a comment of its own.
 func beforeTheSwitch(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	require.NoError(t, db.Exec("DELETE FROM schema_steps WHERE number = ?", keyStep).Error)
@@ -383,6 +383,7 @@ func beforeTheSwitch(t *testing.T, db *gorm.DB) {
 		}
 		require.NoError(t, db.Exec("ALTER TABLE "+table+" MODIFY "+name+" TEXT COLLATE "+parts[2]+null).Error)
 	}
+	// A TEXT column takes a default only as an expression.
 	require.NoError(t, db.Exec("ALTER TABLE config_templates MODIFY config TEXT COLLATE utf8mb4_bin NOT NULL "+
-		"COMMENT 'made up'").Error)
+		"DEFAULT ('{}') COMMENT 'made up'").Error)
 }
