@@ -99,7 +99,8 @@ with no key of its own that you approved.
 ### Without an admin key
 
 **Anybody who reaches such a server can use it.** Read [when this is safe](kubernetes.md#without-an-admin-key)
-first. Add these two changes to your folder, and create no `shelly-manager-keys` Secret. The Wi-Fi agent then needs
+first. Add these two changes to your folder, and create no `shelly-manager-keys` Secret (the
+`shelly-manager-encryption` one stays). The Wi-Fi agent then needs
 [a port of its own](#the-agents-own-port), and with it **anybody who reaches port 8080 can approve an agent.**
 
 <!-- direct: no-key set mine/shelly-manager.yaml -->
@@ -143,6 +144,7 @@ Your folder holds no secret. Create the Secrets in the cluster, with these names
 | Secret | Keys | When |
 |---|---|---|
 | `shelly-manager-keys` | `admin-api-key` | always, except [without an admin key](#without-an-admin-key) |
+| `shelly-manager-encryption` | `encryption-key`; `encryption-key-old` only while you [replace a key](kubernetes-upgrade-and-recovery.md#replace-the-encryption-key) | always: the server does not start without it |
 | `shelly-manager-database` | `password` (PostgreSQL) or `dsn` (MySQL, the whole connection text) | external database |
 | `shelly-manager-database-ca` | `ca.crt` | a PostgreSQL certificate of your own CA |
 | `shelly-manager-tls` | `tls.crt`, `tls.key` | a route |
@@ -154,8 +156,8 @@ server connects in plain text when the database offers no TLS. A CA of your own 
 
 ## Install
 
-1. Create the namespace, and with an admin key also `shelly-manager-keys`, and read the key back: steps 1 and 3
-   of [the Flux route](kubernetes.md#install) are the same here.
+1. Create the namespace, `shelly-manager-encryption` and, with an admin key, `shelly-manager-keys`, and keep a
+   copy of the encryption key: steps 1 and 3 of [the Flux route](kubernetes.md#install) are the same here.
 2. Apply the volume, then the server. With an external database, leave out the first command.
 
    ```sh
@@ -469,6 +471,24 @@ If the new server does not become ready, look why, as under [Go back](#go-back).
 only when the log of the new pod says `Database upgrade is waiting for these servers to stop`. For any other
 reason, such as an image that cannot be fetched, correct that reason instead. The server writes that line at
 log level `info`: with the level `warn` or `error` it does not appear, so set `info` to see it.
+
+### If you have no encryption key yet
+
+The server does not start without one. Do not upgrade as above, but so:
+
+1. [Back up](kubernetes-upgrade-and-recovery.md#back-up). Keep that backup: it is your way back.
+2. Make the key, put it in the Secret `shelly-manager-encryption` and keep a copy of it outside the cluster:
+   [Install](kubernetes.md#install), step 3.
+3. Stop the server (step 1 of [Go back](#go-back)), and every other server and command that uses this database.
+4. Do the two upgrade steps above.
+5. Look in the log for `Stored passwords are now encrypted with key`:
+
+   ```sh
+   kubectl -n shelly-manager logs deployment/shelly-manager
+   ```
+
+To replace the key later, see [Replace the encryption key](kubernetes-upgrade-and-recovery.md#replace-the-encryption-key):
+stop the server as in step 3, and start it with `kubectl apply -k mine`.
 
 ## Go back
 

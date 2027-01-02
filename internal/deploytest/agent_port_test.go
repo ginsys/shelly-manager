@@ -1,6 +1,7 @@
 package deploytest
 
 import (
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -158,6 +159,7 @@ func TestAgentPortSettingsPassTheStartChecks(t *testing.T) {
 			cfg, err := config.Load(path)
 			require.NoError(t, err)
 			cfg.Security.AdminAPIKey, cfg.Security.AgentAPIKey = c.admin, "made-up-agent-key"
+			cfg.Security.EncryptionKey = base64.StdEncoding.EncodeToString([]byte("made-up-key-of-32-bytes-for-test"))
 			require.NoError(t, errors.Join(cfg.ValidateAdminAuth(), cfg.ValidateAgentEnrolment(),
 				cfg.ValidateManagedDeployment(), cfg.ValidateAgentPort()))
 			assert.Equal(t, 8081, cfg.Server.AgentPort)

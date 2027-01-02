@@ -5,8 +5,9 @@ import "maps"
 // The smallest installation, and what a route needs.
 func minimal(extra ...map[string]any) map[string]any {
 	params := map[string]any{
-		"adminKeySecret": "keys",
-		"discovery":      map[string]any{"networks": []any{"192.168.1.0/24", "10.20.0.0/16"}},
+		"adminKeySecret":      "keys",
+		"encryptionKeySecret": "encryption",
+		"discovery":           map[string]any{"networks": []any{"192.168.1.0/24", "10.20.0.0/16"}},
 	}
 	for _, e := range extra {
 		maps.Copy(params, e)

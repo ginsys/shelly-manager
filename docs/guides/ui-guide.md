@@ -162,8 +162,10 @@ the name of the template. Type it on the template page, or type it on the **Sett
 
 A line with no box reads **Not saved here.**, and so does a closed group for the settings it names. Where the page has
 no box for a lost value of the device itself, **Reset** beside the line or **Reset everything set on this device**,
-then **Save**, removes the device's own value, and that ends the device's line when nothing else in it is missing. Where
-the template page has no box for a lost value, the template's line ends when the template is deleted.
+then **Save**, removes the device's own value, and that ends the device's line when nothing else in it is missing. A lost
+action address has no **Reset** on its own row: **Reset the list** of the actions, or **Reset everything set on this
+device**, ends it. Where the template page has no box for a lost value, the template's line ends when the template is
+deleted.
 
 Lost values that are no password, such as a hidden address, are listed too. Not listed is what you cannot type
 on a page, such as a template's variables.

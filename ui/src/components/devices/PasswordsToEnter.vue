@@ -1,5 +1,5 @@
 <template>
-  <p v-if="readable" class="quiet" data-testid="passwords-readable">Passwords are stored readable: no encryption key is set.</p>
+  <p v-if="readable && !failed" class="quiet" data-testid="passwords-readable">Passwords are stored readable: no encryption key is set.</p>
   <div v-if="failed" class="notice" role="alert" data-testid="passwords-failed">
     <p>The list of passwords to enter again could not be loaded.</p>
     <button type="button" class="btn" @click="read">Try again</button>

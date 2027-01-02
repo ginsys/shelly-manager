@@ -55,6 +55,20 @@ spec:
                 secretKeyRef:
                   name: shelly-manager-keys
                   key: admin-api-key
+            # Optional, so that the server itself says what is missing. The second one is only there while a key
+            # is replaced or given up.
+            - name: SHELLY_SECURITY_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: shelly-manager-encryption
+                  key: encryption-key
+                  optional: true
+            - name: SHELLY_SECURITY_ENCRYPTION_KEY_OLD
+              valueFrom:
+                secretKeyRef:
+                  name: shelly-manager-encryption
+                  key: encryption-key-old
+                  optional: true
           resources:
             requests:
               memory: 128Mi

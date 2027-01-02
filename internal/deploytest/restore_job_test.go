@@ -61,5 +61,8 @@ func TestRestoreJob(t *testing.T) {
 	assert.Equal(t, []any{
 		map[string]any{"name": "SHELLY_DATABASE_PROVIDER", "value": settings.Database.Provider},
 		map[string]any{"name": "SHELLY_DATABASE_DSN", "value": settings.Database.DSN},
+		// A backup of an encrypted database needs the key, and one of another key the old one.
+		secretKey("SHELLY_SECURITY_ENCRYPTION_KEY", "shelly-manager-encryption", "encryption-key"),
+		secretKey("SHELLY_SECURITY_ENCRYPTION_KEY_OLD", "shelly-manager-encryption", "encryption-key-old"),
 	}, container["env"])
 }

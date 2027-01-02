@@ -1,8 +1,6 @@
 # Passwords, keys and tokens encrypted in the database
 
-Status: design for ginsys/shelly-manager#1220. Build steps 1 to 5 are built, and of step 6 the upgrade step that makes
-the table `encryption_key`, so that a server start with a key encrypts what is stored. The key rule, the install files
-and the guides are not built. That issue carries the rest.
+Status: design for ginsys/shelly-manager#1220, built.
 
 The database encrypts the values that the API already hides, and a few more places where a password can sit, one
 value at a time, with one key that is not in the database. Records, settings and templates stay readable without
@@ -28,7 +26,7 @@ rule the admin key follows.
 |---|---|
 | New installation | The operator makes a key once (`openssl rand -base64 32`), sets `..._ENCRYPTION_KEY` or `..._FILE` and keeps a copy outside the server. Passwords are stored encrypted from the first write. |
 | Upgrade with a key | All servers are stopped and upgraded. The first start encrypts what is stored. Log: `Stored passwords are now encrypted with key <id>. Keep a copy of that key: without it the passwords cannot be read.` |
-| No key | A managed installation does not start: `No encryption key. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to a new key (openssl rand -base64 32) and keep a copy of it outside this server.` Another installation starts; the log and the Devices page say `Passwords are stored readable: no encryption key is set.` An encrypted database never starts without its key. |
+| No key | A managed installation does not start: "No encryption key. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE. If this server had a key before, set that one. If not, make a new one (openssl rand -base64 32) and keep a copy of it outside this server." Another installation starts; the log and the Devices page say `Passwords are stored readable: no encryption key is set.` An encrypted database never starts without its key. |
 | Wrong key | No start, no stored data changed: `This database was encrypted with key <id1>, and the key that is set is <id2>. Nothing was changed. Set the right key. To replace the key, also give the old one in ..._ENCRYPTION_KEY_OLD. If the old key is lost, set ..._ENCRYPTION_KEY_OLD=lost:<id1>: the stored passwords are then removed.` |
 | Encrypted database, no key | No start, no stored data changed: `No encryption key. This database was encrypted with key <id1>. Set ..._ENCRYPTION_KEY or ..._ENCRYPTION_KEY_FILE to that key. If it is lost, set a new key: the server then says how to go on.` |
 | A value that is no key | No start: `security.encryption_key is not 32 random bytes in base64`: make one with `openssl rand -base64 32`. The same for `_OLD`, which also takes `lost:<id>`. The value is never quoted. |
@@ -145,10 +143,10 @@ small installation is not measured yet.
   `SHELLY_`, `_FILE` forms included, through `env`, `envOr` or `expandenv`, is refused when it is applied, not
   when it is saved, and nothing is stored: `The template reads SHELLY_<name>, a setting of this server. A
   template cannot read it.` The rule goes by name, so keep other secrets out of the server's environment.
-- **Kubernetes:** a Secret. The ResourceSet install and the restore Job get an input for its name; the plain
-  manifests take it with `optional: true`. Compose and systemd use `_FILE`. The restore Job takes both keys, the
-  key and the old one, with `optional: true`, in the step that adds the Secret (step 6): until it does, the
-  restore command refuses an encrypted database.
+- **Kubernetes:** a Secret with the entry `encryption-key`, and `encryption-key-old` while a key is replaced or
+  given up. The ResourceSet install takes its name as `encryptionKeySecret`. The plain manifests and the restore
+  Job name it `shelly-manager-encryption` and take both entries with `optional: true`, so that the server itself
+  says what is missing. Compose and systemd take the key as one line beside the admin key; `_FILE` stays usable.
 - **Older servers.** An older server reads, writes and sends nothing encrypted: the upgrade step states that it
   `needs` this version, so the new server waits while an older one runs, and changes nothing. The ResourceSet
   uses a rolling update on PostgreSQL and MySQL: there the new pod waits and gives up while the old one keeps
@@ -159,8 +157,8 @@ small installation is not measured yet.
 
 - A new numbered step creates `encryption_key`, widens on MySQL every encrypted
   column that is narrower to `LONGTEXT` (base64 adds a third), and needs itself. It encrypts nothing; the pass
-  does, at a start that has a key and finds no key row. When the pass is interrupted, its transaction rolls back and
-  the next start repeats it. MySQL commits each change of a table, so there an interrupted step runs again.
+  does, at a start that has a key and finds no key row. The pass is all or nothing: an interrupted one has changed
+  nothing, or, where only the answer to its commit was lost, is done, and the next start goes on from either. MySQL commits each change of a table, so there an interrupted step runs again.
 - After a pass on SQLite the server runs `VACUUM` and empties the write-ahead file; the "cleanup owed" mark stays
   until that succeeded, and a later server start tries again. Where the journal mode is neither `WAL` nor `DELETE`,
   pass and cleanup run in `DELETE` and then set the configured mode again: with a journal in memory or none a
@@ -206,6 +204,7 @@ small installation is not measured yet.
 - A copy of the database together with the key.
 - Old text until it is overwritten: PostgreSQL free space, MySQL redo and binary logs, filesystem snapshots, the
   SQLite `-wal` file and the `.pre-restore` copy that a restore keeps.
+- The temporary copy that a killed restore leaves behind, where the backup in it was readable.
 - Backup and export files on disk from before the upgrade, and an old backup uploaded to a SQLite installation:
   the file is kept as it was given.
 - Tokens inside other addresses (path or query), Wi-Fi names, login names, addresses and free text. Of these, a
@@ -267,7 +266,7 @@ of step 2 applies at once.
 | 3c | Done. The pass with replace, lost and the lost mark, exclusion of other servers. | An interrupted pass changes no byte; after a kill that follows the commit the cleanup still happens; a server with the old key that waits to join the list while the pass works reads the new key row and stops. |
 | 4 | Restore: the preparation step, the check at upload and preview, the **Old key** field and buttons, the command and the Job. | A compressed backup of another key restores through the page and the command, with and without the old key. |
 | 5 | Done. The notice on the Devices page, the refusal texts, and a lost value shown as not saved on the Settings tab, the template page and the channel page. | The list shrinks when a password is saved. |
-| 6 | Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
+| 6 | Done. Switch on: the upgrade step, writing with the callback, the first pass, `VACUUM`, the key rule, install files, guides. | A known word written to every place is in no column; the login save stores none; the tests of apply, recompute, rollback, session and import pass with a key set; upgrade, interrupted upgrade and two starting servers on SQLite, PostgreSQL and MySQL; a server of the release before, started on the encrypted database, refuses and changes no row. |
 
 To settle in the build: the option of the restore command; the exact paths of the
 action addresses a device reports; how the test of step 6 gets the server of the release before; whether a start

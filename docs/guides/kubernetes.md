@@ -58,18 +58,28 @@ So give nobody else write access to your parameter file, and use the namespace f
    ```
 
 3. Create the Secrets your parameters name. Each needs the keys listed under
-   [Secrets you create](kubernetes-parameters.md#secrets-you-create). The smallest installation needs one, or
-   none [without an admin key](#without-an-admin-key):
+   [Secrets you create](kubernetes-parameters.md#secrets-you-create). The smallest installation needs two: the
+   admin key, which you sign in with (none [without an admin key](#without-an-admin-key)), and the encryption
+   key, which encrypts your devices' saved passwords.
 
    ```sh
    openssl rand -hex 32 | tr -d '\n' |
      kubectl -n shelly-manager create secret generic shelly-manager-keys --from-file=admin-api-key=/dev/stdin
+   openssl rand -base64 32 | tr -d '\n' |
+     kubectl -n shelly-manager create secret generic shelly-manager-encryption --from-file=encryption-key=/dev/stdin
    ```
 
-   With a key, the web page asks for it. Read it back with:
+   With an admin key, the web page asks for it. Read it back with:
 
    ```sh
    kubectl -n shelly-manager get secret shelly-manager-keys -o jsonpath='{.data.admin-api-key}' | base64 -d
+   ```
+
+   **Keep a copy of the encryption key outside the cluster,** such as in a password manager. Without it nobody
+   can read the saved passwords, also not from a backup. This shows it:
+
+   ```sh
+   kubectl -n shelly-manager get secret shelly-manager-encryption -o jsonpath='{.data.encryption-key}' | base64 -d
    ```
 
 4. With a route, create the certificate of the pod in a Secret, for example with cert-manager. It covers
@@ -116,6 +126,7 @@ So give nobody else write access to your parameter file, and use the namespace f
        hostname: shelly.example.org
        replicas: 2
        adminKeySecret: shelly-manager-keys
+       encryptionKeySecret: shelly-manager-encryption
        internalTLSSecret: shelly-manager-tls
        internalTLSCAConfigMap: shelly-manager-ca
        database:
@@ -132,6 +143,7 @@ So give nobody else write access to your parameter file, and use the namespace f
 
    ```yaml
    adminKeySecret: shelly-manager-keys
+   encryptionKeySecret: shelly-manager-encryption
    discovery:
      networks: ["192.168.1.0/24"]
    ```
@@ -157,7 +169,7 @@ Without a route, reach the server from your machine with
 ## Without an admin key
 
 Set `adminAuth: none` in your parameters and leave `adminKeySecret` out. Then you need no `shelly-manager-keys`
-Secret, and the web page asks for no key.
+Secret, and the web page asks for no key. The encryption key stays: `encryptionKeySecret` is still required.
 
 **Anybody who reaches the server can use it, and can download a backup that holds the saved passwords.** Do this
 only where something else decides who reaches it: a sign-in proxy that is the only way in, or a network where you

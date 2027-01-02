@@ -107,6 +107,9 @@ func TestRefusals(t *testing.T) {
 
 		// missing
 		{without(minimal(), "adminKeySecret"), "adminKeySecret: required"},
+		{without(minimal(), "encryptionKeySecret"), "encryptionKeySecret: required"},
+		{minimal(with("encryptionKeySecret", "a b")), "encryptionKeySecret: not a valid object name"},
+		{minimal(with("encryptionKeySecret", "")), "encryptionKeySecret: must not be empty"},
 		{without(minimal(), "discovery"), "discovery.networks: required"},
 		{minimal(db(map[string]any{"type": "postgresql", "passwordSecret": "pg"})), "database.host: required"},
 		{minimal(db(map[string]any{"type": "postgresql", "host": "pg"})), "database.passwordSecret: required"},

@@ -81,6 +81,65 @@ These checks do not cover the agent: with one in the cluster, [check the agent](
 
 If the upgrade fails, the ResourceSet shows the fault. See [Go back](#go-back).
 
+### If you have no encryption key yet
+
+The server does not start without one. Do not upgrade as above, but so:
+
+1. [Back up](#back-up). Keep that backup: it is your way back.
+2. Make the key and put it in a Secret. Keep a copy of the key outside the cluster, as
+   [Install](kubernetes.md#install) step 3 shows.
+
+   ```sh
+   openssl rand -base64 32 | tr -d '\n' |
+     kubectl -n shelly-manager create secret generic shelly-manager-encryption --from-file=encryption-key=/dev/stdin
+   ```
+
+3. Set `stopped: true`, and wait until no server pod is left. Stop every other server and command that uses this
+   database too.
+4. Apply the prerequisites of the new version. Then, in one change, set the new tag and add
+   `encryptionKeySecret: shelly-manager-encryption`. Wait until the ResourceSet is ready and the Deployment names
+   the new version.
+5. Set `stopped: false`.
+6. Look in the log for `Stored passwords are now encrypted with key`. With the log level `warn` or `error` the line
+   does not appear: then the sign is that the Devices page does not say "Passwords are stored readable".
+
+   ```sh
+   kubectl -n shelly-manager logs deployment/shelly-manager
+   ```
+
+## Replace the encryption key
+
+Stop every server first: a changed Secret restarts no pod, and a running server keeps the old key.
+
+1. Set `stopped: true`, and wait until no server pod is left.
+2. Make the new key with `openssl rand -base64 32`, and keep a copy. Keep the old key too, as long as you keep
+   backups that were made with it. Write both in a file `keys.yaml`, the present key as the old one. Where the
+   present key is lost, write `lost:<id>` as the old one, with the id that the server's log names.
+
+   ```yaml
+   stringData:
+     encryption-key: "<new key>"
+     encryption-key-old: "<old key>"
+   ```
+
+   Put them in the Secret and remove the file. So no key stands on a command line.
+
+   ```sh
+   kubectl -n shelly-manager patch secret shelly-manager-encryption --patch-file keys.yaml
+   rm keys.yaml
+   ```
+
+3. Start one server: set `stopped: false`, and `replicas: 1` where you run more.
+4. Read its log. It says `Passwords encrypted again with key`, at the log level `info` only: set that level for this
+   step where yours is `warn` or `error`. With `lost:<id>` it says that the passwords are removed and then stops, so
+   the pod restarts again and again until you do the next step.
+5. Take the old key out of the Secret, and set your `replicas` again.
+
+   ```sh
+   kubectl -n shelly-manager patch secret shelly-manager-encryption --type=json \
+     -p '[{"op":"remove","path":"/data/encryption-key-old"}]'
+   ```
+
 ## Stop, change, start
 
 Use this when you skip a release, when the release notes ask for it, when you change to another database, and for
@@ -165,9 +224,10 @@ A backup you downloaded has to be on the volume first: on a new volume, follow s
    ```
 
 2. In `shelly-manager-deploy/restore-job.yaml`, replace `BACKUP-FILE-NAME` with the name of your backup. With a
-   private registry, also change the image and add your `imagePullSecrets`. Where the backup's passwords are
-   encrypted with a key that is lost, also add `- --without-passwords` below the file name. The command then
-   also needs the server's new key, in `SHELLY_SECURITY_ENCRYPTION_KEY`, and the install files set none.
+   private registry, also change the image and add your `imagePullSecrets`. The Job takes the server's key from
+   the Secret `shelly-manager-encryption`; where yours has another name, change it there. A backup of another key
+   needs that key in the Secret, as `encryption-key-old`. Where it is lost, add `- --without-passwords` below the
+   file name instead.
 3. Run it, and watch its pod:
 
    ```sh

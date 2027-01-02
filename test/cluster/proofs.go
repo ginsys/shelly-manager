@@ -22,6 +22,10 @@ import (
 
 const (
 	keysSecret = "shelly-manager-keys" //nolint:gosec // the name of a Secret, not a key
+	// encryptionSecret holds the key of the database's passwords.
+	encryptionSecret = "shelly-manager-encryption" //nolint:gosec // the name of a Secret, not a key
+	// encrypted is what a server logs once it has encrypted what was stored.
+	encrypted = "Stored passwords are now encrypted with key "
 	// waiting is what the server logs while step 4 cannot write to the database.
 	waiting = "waiting for a lock for upgrade step 4"
 	// guarded is a route that answers 401 without the admin key.
@@ -224,6 +228,17 @@ func (s *installation) createSecret(ctx context.Context, more ...string) (string
 		keysSecret, "--from-file=admin-api-key=/dev/stdin"}, more)...)
 }
 
+// createEncryptionSecret is the guide's command for the Secret of the encryption key.
+func (s *installation) createEncryptionSecret(ctx context.Context, more ...string) error {
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil {
+		return err
+	}
+	_, err := s.k.hidden(ctx, []byte(base64.StdEncoding.EncodeToString(random)), slices.Concat([]string{"--namespace", namespace,
+		"create", "secret", "generic", encryptionSecret, "--from-file=encryption-key=/dev/stdin"}, more)...)
+	return err
+}
+
 // changeSecret replaces the key in the Secret that is there.
 func (s *installation) changeSecret(ctx context.Context) error {
 	manifest, err := s.createSecret(ctx, "--dry-run=client", "--output", "yaml")
@@ -272,9 +287,10 @@ func (s *installation) prerequisites(ctx context.Context) error {
 func (s *installation) install(ctx context.Context) (string, error) {
 	s.k, s.tag = s.e.kube, previous
 	s.parameters = map[string]any{
-		"adminKeySecret": keysSecret,
-		"discovery":      map[string]any{"networks": []string{scanRange}},
-		"source":         map[string]any{"url": "oci://" + inCluster + "/shelly-manager/deploy", "verify": false},
+		"adminKeySecret":      keysSecret,
+		"encryptionKeySecret": encryptionSecret,
+		"discovery":           map[string]any{"networks": []string{scanRange}},
+		"source":              map[string]any{"url": "oci://" + inCluster + "/shelly-manager/deploy", "verify": false},
 	}
 	maps.Copy(s.parameters, s.db.parameters())
 	var err error
@@ -296,6 +312,9 @@ func (s *installation) install(ctx context.Context) (string, error) {
 	}
 	if decoded, decodeErr := base64.StdEncoding.DecodeString(stored); decodeErr != nil || string(decoded) != s.key {
 		return "", errors.New("the key read back from the Secret is not the one written")
+	}
+	if err = s.createEncryptionSecret(ctx); err != nil {
+		return "", err
 	}
 	if err = s.db.prepare(ctx); err != nil {
 		return "", err

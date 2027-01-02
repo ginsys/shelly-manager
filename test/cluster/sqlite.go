@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -19,6 +20,22 @@ const claim = "shelly-manager-data"
 type sqlite struct {
 	s      *installation
 	copied string // the file name of the last backup
+	moved  int    // how often a database was moved aside
+}
+
+// jobCommand is what restore-job.yaml runs, up to its environment.
+var jobCommand = regexp.MustCompile(`(?s)command: \["/app/shelly-manager"\].*?\n          env:`)
+
+// asideCommand is what the Job runs to go back: the upgraded database moves aside first, so the restore finds none
+// and leaves a backup from before encryption as it is. The test's older server has no restore of its own, so the
+// newer image runs it here.
+func asideCommand(file, folder string) string {
+	return `command: ["sh", "-c"]
+          args:
+            - f=/data/exports/data/backups/` + file + `; ls "$f" && mkdir ` + folder + ` &&
+              mv /data/shelly.db* ` + folder + `/ &&
+              /app/shelly-manager restore --config=/app/configs/shelly-manager.yaml "$f"
+          env:`
 }
 
 func (d *sqlite) proofs() []proof {
@@ -174,7 +191,7 @@ spec:
 	return func(ctx context.Context) error { return s.k.remove(ctx, []string{"pod/hold"}) }, err
 }
 
-// restore runs restore-job.yaml on the volume for one backup file, as the guide says.
+// restore goes back to one backup file with restore-job.yaml on the volume, as the guide says.
 func (d *sqlite) restore(ctx context.Context, packageDir, file string) error {
 	s := d.s
 	path := filepath.Join(packageDir, "restore-job.yaml")
@@ -187,6 +204,13 @@ func (d *sqlite) restore(ctx context.Context, packageDir, file string) error {
 	if !strings.Contains(manifest, "image: "+serverImage(inCluster, s.tag)) || !strings.Contains(manifest, "/"+file) {
 		return errors.New("restore-job.yaml does not have the image of the version or the file name")
 	}
+	if !jobCommand.MatchString(manifest) {
+		return errors.New("restore-job.yaml does not have the command the guide replaces")
+	}
+	d.moved++
+	manifest = jobCommand.ReplaceAllLiteralString(manifest, asideCommand(file, fmt.Sprintf("/data/upgraded-%d", d.moved)))
+	// The release folder keeps its file as it came: a later restore reads it again.
+	path = filepath.Join(s.e.dir, "restore-job.yaml")
 	if err = os.WriteFile(path, []byte(manifest), 0o600); err != nil {
 		return err
 	}
