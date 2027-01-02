@@ -167,7 +167,8 @@ small installation is not measured yet.
 - A sealed value that somebody copied to another value of a sealed column is sealed again, so a replaced key
   does not open it. The pass reads values, not member names, and no other column.
 - **Way back:** an older version refuses this database, so make a backup before the upgrade. Going back: stop,
-  move the upgraded database aside, and apply that backup with the older version's own `restore` command. On
+  move the upgraded database aside, and apply that backup with the older version's own `restore` command
+  (v0.7.0-beta.1 or later). On
   PostgreSQL and MySQL load the dump into an empty database. The key plays no part. The server makes no readable
   copy.
 - **Backups** copy columns as stored, so they hold encrypted values, and the key row. A backup without passwords

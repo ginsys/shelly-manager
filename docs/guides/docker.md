@@ -363,9 +363,9 @@ with a backup. This works with SQLite. Keep the downloaded file until the new se
    lets the server's user read the copy; the folder `backups` keeps others out.
 
    ```sh
-   chmod 644 backups/<file>
-   docker compose cp backups/<file> shelly-manager:/data/exports/
-   docker compose run --rm shelly-manager ./shelly-manager restore /data/exports/<file>
+   chmod 644 "backups/<file>"
+   docker compose cp "backups/<file>" shelly-manager:/data/exports/
+   docker compose run --rm shelly-manager ./shelly-manager restore "/data/exports/<file>"
    ```
 
 6. Start the server.
@@ -383,7 +383,8 @@ The old version restores the backup itself, so go back to v0.7.0-beta.1 or later
 
 1. Stop the server, and every other server and command that uses this database. Stop a
    [Wi-Fi agent](wifi-agent.md) too, wherever it runs: a restored database holds again the set-ups that waited at
-   the backup, and an agent runs them. Cancel them under **Earlier set-ups** before you start it again.
+   the backup, and an agent runs them. Cancel them under **Earlier set-ups** (in an older version the
+   **Provisioning Tasks** page) before you start it again.
 
    ```sh
    docker compose stop
@@ -396,8 +397,8 @@ The old version restores the backup itself, so go back to v0.7.0-beta.1 or later
    ```
 
    A backup that is only on your computer goes in first. Put it into the folder `backups` beside `compose.yaml`,
-   which only you may open (`mkdir -p backups && chmod 700 backups`). Then run `chmod 644 backups/<file>`, so that
-   the server's user can read the copy, and `docker compose cp backups/<file> shelly-manager:/data/exports/`.
+   which only you may open (`mkdir -p backups && chmod 700 backups`). Then run `chmod 644 "backups/<file>"`, so
+   that the server's user can read the copy, and `docker compose cp "backups/<file>" shelly-manager:/data/exports/`.
 
 3. Set `TAG` in `.env` back to the old version. Where that release has its own `compose.yaml`, download it.
    Then check the version, as in [Upgrade](#upgrade) step 3. A release that does not know
@@ -461,5 +462,5 @@ MariaDB is refused. Back up your database with its own tools, and make such a du
 holds your data: run `umask 077` before you make it and write a new file, so that only you can read it. A file
 that is there already keeps its own permissions.
 
-To go back after an upgrade, stop the server, load that dump into an **empty** database, name that database in
-`.env`, then do step 3 of [Go back](#go-back) and start the server.
+To go back after an upgrade, stop the server and a Wi-Fi agent, as in step 1 of [Go back](#go-back). Load that
+dump into an **empty** database, name that database in `.env`, then do step 3 there and start the server.

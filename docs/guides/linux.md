@@ -372,7 +372,8 @@ v0.7.0-beta.2.
 
 1. Stop the server, and every other server and command that uses this database. Stop a
    [Wi-Fi agent](wifi-agent.md) too, wherever it runs: a restored database holds again the set-ups that waited at
-   the backup, and an agent runs them. Cancel them under **Earlier set-ups** before you start it again.
+   the backup, and an agent runs them. Cancel them under **Earlier set-ups** (in an older version the
+   **Provisioning Tasks** page) before you start it again.
 
    ```sh
    sudo systemctl stop shelly-manager
@@ -461,5 +462,5 @@ with its own tools, and make such a dump before every upgrade. A dump holds your
 you make it and write a new file, so that only you can read it. A file that is there already keeps its own
 permissions.
 
-To go back after an upgrade, stop the server, load that dump into an **empty** database, name that database in
-your file, then do step 3 of [Go back](#go-back) and start the server.
+To go back after an upgrade, stop the server and a Wi-Fi agent, as in step 1 of [Go back](#go-back). Load that
+dump into an **empty** database, name that database in your file, then do step 3 there and start the server.
