@@ -36,8 +36,8 @@ takes them, for an address of that release only.
 | change a setting | `apply -k` replaces the pods, and they read the new file |
 | restart after a changed Secret | the old key stops working |
 | stop, and start with apply | `apply -k` starts a server that was scaled to 0 |
-| upgrade | the newer files upgrade the database; with PostgreSQL no request fails under load |
-| go back to the older files, no restore | the older server becomes ready on the upgraded database, and the newer files work again |
+| upgrade | the newer files upgrade the database and encrypt the stored passwords; with PostgreSQL the servers stop first |
+| go back to the older files, restore first | after the restore the older files run on the earlier data, and the newer files work again |
 | a wrong setting (`sqlite`) | no server, the page's log command says why, and the corrected file brings it back |
 | go back from a backup | the restore of the page and the older files bring the earlier data back |
 | remove and install again | `delete -k mine` keeps the volume and the Secret; `delete -k mine/storage` removes the claim |
@@ -143,9 +143,11 @@ With `postgres`, `cnpg` and `mysql` also:
 
 | Proof | What it checks |
 | --- | --- |
-| upgrade under load | no request fails while the new version replaces the old one |
-| interrupted upgrade under load | no request fails while the new server is killed and replaced |
-| scale to 3, upgrade with 3 pods under load | three pods, counted by their PodDisruptionBudget; no request fails |
+| upgrade | after a stop the new version upgrades the database and encrypts the stored passwords |
+| scale to 3, upgrade with 3 pods | three pods, counted by their PodDisruptionBudget; after a stop they upgrade the database |
+| replace 3 pods under load | on the encrypted database no request fails while the pods are replaced |
+
+Here the servers stop before each upgrade from the previous version, which knows no encryption key.
 
 With `cnpg` also: an edit of the `Cluster` object stays after a parameter change
 and a reconcile.
@@ -167,7 +169,9 @@ gives the number of requests and how many the HTTP client sent again by itself.
 - The interrupted upgrade kills the server **while it waits for the database
   lock**, not in the middle of a step. A step cut off in the middle is covered by
   the code test `TestUpgrade_KilledProcessRecovers`.
-- No device settings are applied during the upgrade.
+- A rolling upgrade from one version to the next, without a stop. That is proven again once the older version in
+  the test knows the encryption key.
+- No device settings are applied while the pods are replaced.
 - No load above the server's rate limit.
 - That the server refuses a database certificate that it should not trust.
 - No failover of the database, and no backup of a created PostgreSQL to an object

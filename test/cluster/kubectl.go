@@ -459,7 +459,7 @@ func (r *direct) olderFiles(ctx context.Context) (string, error) {
 // wrongSetting is the warning under "Change a setting": no server, and the page's log command says why.
 func (r *direct) wrongSetting(ctx context.Context) (string, error) {
 	const good, bad = "agent_enrolment: strict}", "agent_enrolment: strikt}"
-	const reason = `security.agent_enrolment is "strikt"`
+	const reason = `security.agent_enrolment must be "open" or "strict"`
 	if err := r.replace("shelly-manager.yaml", good, bad); err != nil {
 		return "", err
 	}

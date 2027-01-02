@@ -481,7 +481,8 @@ The server does not start without one. Do not upgrade as above, but so:
    [Install](kubernetes.md#install), step 3.
 3. Stop the server (step 1 of [Go back](#go-back)), and every other server and command that uses this database.
 4. Do the two upgrade steps above.
-5. Look in the log for `Stored passwords are now encrypted with key`:
+5. Look in the log for `Stored passwords are now encrypted with key`. With the log level `warn` or `error` the line
+   does not appear: then the sign is that the Devices page does not say "Passwords are stored readable".
 
    ```sh
    kubectl -n shelly-manager logs deployment/shelly-manager
