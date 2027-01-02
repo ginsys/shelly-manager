@@ -31,16 +31,22 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 		network = "auto"
 	}
 
-	// The discovery answers nobody, so what it would refuse is refused here.
-	if _, err := h.Service.DiscoveryNetworks(network); err != nil {
-		h.responseWriter().WriteValidationError(w, r, err.Error())
-		return
-	}
-
-	// The search goes on after the answer and writes what it finds, so it holds the gate itself.
+	// The search goes on after the answer and writes what it finds, so it holds the gate itself. The
+	// gate comes first: the networks to search can be in the database.
 	leave, ok := h.gate.Enter()
 	if !ok {
 		h.writeBusyPutBack(w, r)
+		return
+	}
+	if _, err := h.Service.Networks(); err != nil {
+		leave()
+		h.writeSettingsReadError(w, r, err)
+		return
+	}
+	// The discovery answers nobody, so what it would refuse is refused here.
+	if _, err := h.Service.DiscoveryNetworks(network); err != nil {
+		leave()
+		h.responseWriter().WriteValidationError(w, r, err.Error())
 		return
 	}
 	search, err := h.Service.StartDeviceSearch(network, req.Username, req.Password)
@@ -293,10 +299,15 @@ func (h *Handler) GetDeviceSearch(w http.ResponseWriter, r *http.Request) {
 		t := time.UnixMilli(millis).UTC()
 		return &t
 	}
+	networks, err := h.Service.Networks()
+	if err != nil {
+		h.responseWriter().WriteInternalError(w, r, err)
+		return
+	}
 	state := deviceSearchState{
 		Status:             search.Status(now),
 		Networks:           append([]string{}, search.Networks...),
-		ConfiguredNetworks: append([]string{}, h.Service.Config.Discovery.Networks...),
+		ConfiguredNetworks: append([]string{}, networks...),
 		Found:              search.Found,
 		New:                search.NewDevices,
 		Read:               search.ReadDone,

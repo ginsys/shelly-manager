@@ -77,12 +77,28 @@ describe('ConfigurationCard', () => {
   it('names what changed since the start', async () => {
     get.mockResolvedValue(answer([
       setting('security.admin_api_key', 'Security', 'set', 'changed_on_page'),
-      setting('metrics.enabled', 'Metrics', 'no', 'changed_while_running')
+      setting('metrics.enabled', 'Metrics', 'no', 'changed_while_running'),
+      setting('discovery.timeout', 'Discovery', '9', 'set_on_page')
     ]) as never)
     const w = await card()
 
+    expect(w.get('[data-testid="setting-discovery.timeout"]').text()).toContain('set on this page')
     expect(w.text()).toContain('changed on the Admin page, until the server restarts')
     expect(w.text()).toContain('changed while the server runs, until restart')
+  })
+
+  it('says that the values set on the page could not be read, and still shows the rows', async () => {
+    const rows = [setting('logging.level', 'Logging', 'info', 'default')]
+    get.mockResolvedValue(answer(rows) as never)
+    expect((await card()).find('[data-testid="page-values-unread"]').exists()).toBe(false)
+
+    const unread = answer(rows)
+    Object.assign(unread.data.data, { page_values_unread: true })
+    get.mockResolvedValue(unread as never)
+    const w = await card()
+    expect(w.get('[data-testid="page-values-unread"]').text()).toBe('The values set on the Admin page could not be read, '
+      + 'so the networks, the search time and the log level may differ from what is shown.')
+    expect(w.findAll('[data-testid^="setting-"]')).toHaveLength(1)
   })
 
   it('says why it shows nothing', async () => {

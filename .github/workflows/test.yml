@@ -180,7 +180,7 @@ jobs:
       run: |
         go test ./internal/database -run '^(TestConfigTemplateScopeMigrationProviders|TestUpdateDeviceIfVersionProviders|TestUpdateDeviceZeroTimesKeptProviders|TestUpdateDeviceColumnsProviders|TestRemoveLegacyDeliveryErrorsProviders|TestProvisionerStoreProviders|TestDriftTablesMigrationProviders|TestDesiredHistoryProviders|TestProvisionerRepeatProviders|TestNotificationRepeatProviders|TestDeviceAddressProviders)$' -v
         go test ./internal/sync -run '^(TestExportStoreProviders_|TestDevicesFileProviders$|TestLostPlacesProviders$)' -v
-        go test ./internal/api -run '^(TestExportStoreProviders_|TestWebSocketKeyProviders_)' -v
+        go test ./internal/api -run '^(TestExportStoreProviders_|TestWebSocketKeyProviders_|TestPageSettingsProviders_)' -v
         go test ./internal/api -run '^(TestDeviceAddProviders_|TestTemplateNameProviders_)' -v
         go test ./internal/service -run '^TestDeviceWriteProviders_' -v
         go test ./internal/configuration -run '^(TestApplyLockProviders_|TestDriftSchedulerProviders_|TestDriftScheduleWriteProviders_|TestDriftCheckProviders_)' -v

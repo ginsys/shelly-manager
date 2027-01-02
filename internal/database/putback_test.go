@@ -331,6 +331,29 @@ func TestPutBack_ASettingThatIsNotPutBack(t *testing.T) {
 	}
 }
 
+// A backup from before the settings of the Admin page holds none, so putting it back leaves none:
+// the configuration and the defaults count again (ginsys/shelly-manager#1201).
+func TestPutBack_ABackupFromBeforeThePageSettingsLeavesNone(t *testing.T) {
+	for _, target := range copySources() {
+		t.Run(target.name, func(t *testing.T) {
+			from := openServer(t, sqliteConfig(t)).GetDB()
+			file := openBackup(t, backupFileOf(t, from))
+			require.NoError(t, file.Exec("DROP TABLE page_settings").Error)
+			require.NoError(t, file.Exec("DELETE FROM schema_steps WHERE number = 23").Error)
+			older := filepath.Join(t.TempDir(), "older.sqlite")
+			require.NoError(t, file.Exec("VACUUM INTO ?", older).Error)
+			live := openServer(t, target.open(t)).GetDB()
+			require.NoError(t, SavePageSetting(live, "logging.level", "debug"))
+
+			require.NoError(t, PutBack(context.Background(), live, openBackup(t, older)))
+
+			stored, err := PageSettings(live)
+			require.NoError(t, err)
+			assert.Empty(t, stored)
+		})
+	}
+}
+
 // A device added by hand was never seen. MySQL takes no zero time.
 func TestPutBack_ADeviceThatWasNeverSeen(t *testing.T) {
 	for _, target := range copySources() {

@@ -17,13 +17,14 @@ export interface Setting {
   name: string
   group: string
   value: string
-  origin: 'default' | 'file' | 'variable' | 'secret_file' | 'changed_on_page' | 'changed_while_running'
+  origin: 'default' | 'file' | 'variable' | 'secret_file' | 'changed_on_page' | 'changed_while_running' | 'set_on_page'
   variable?: string
 }
 
 export interface Configuration {
   settings_file: string
   settings: Setting[]
+  page_values_unread?: boolean
 }
 
 export async function getConfiguration(): Promise<Configuration> {

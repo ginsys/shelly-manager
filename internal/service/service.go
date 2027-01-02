@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -108,6 +109,8 @@ type ShellyService struct {
 	logger    *logging.Logger
 	ctx       context.Context
 	cancel    context.CancelFunc
+	// levelUnread says that the last read of the log level set on the Admin page failed.
+	levelUnread atomic.Bool
 
 	// Client cache for device connections
 	clientMu sync.RWMutex
@@ -259,14 +262,25 @@ func (s *ShellyService) DiscoveryNetworks(network string) ([]string, error) {
 	if network != "" && network != "auto" {
 		return []string{network}, checkIPv4(network)
 	}
-	networks := s.Config.Discovery.Networks
+	networks, err := s.Networks()
+	if err != nil {
+		return nil, err
+	}
 	return networks, CheckConfiguredNetworks(networks)
 }
 
 // DiscoverDevicesReport performs the discovery of DiscoverDevices and also reports, for each
 // device, whether this pass added it.
 func (s *ShellyService) DiscoverDevicesReport(network string) ([]DiscoveredDevice, error) {
-	devices, _, _, err := s.scanAndStore(context.Background(), network, slog.LevelInfo)
+	networks, err := s.DiscoveryNetworks(network)
+	if err != nil {
+		return nil, err
+	}
+	timeout, err := s.searchWait()
+	if err != nil {
+		return nil, err
+	}
+	devices, _, _, err := s.scanAndStore(context.Background(), network, networks, timeout, slog.LevelInfo)
 	if err != nil {
 		return nil, err
 	}
@@ -353,9 +367,9 @@ func (s *ShellyService) DiscoverHost(ip, name string) (*DiscoveredDevice, error)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	timeout := time.Duration(s.Config.Discovery.Timeout) * time.Second
-	if timeout <= 0 {
-		timeout = 2 * time.Second
+	timeout, err := s.searchWait()
+	if err != nil {
+		return nil, err
 	}
 
 	probe := s.probe

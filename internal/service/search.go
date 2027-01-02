@@ -94,7 +94,12 @@ func (s *ShellyService) StartDueSearch() (func() *database.DeviceSearch, error) 
 // startSearch is StartDeviceSearch, with the level of what the search says about its usual course.
 func (s *ShellyService) startSearch(network, username, password string, level slog.Level) (
 	func() *database.DeviceSearch, error) {
+	// The search keeps the networks and the time it starts with, whatever is changed while it runs.
 	networks, err := s.DiscoveryNetworks(network)
+	if err != nil {
+		return nil, err
+	}
+	timeout, err := s.searchWait()
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +115,7 @@ func (s *ShellyService) startSearch(network, username, password string, level sl
 	}
 
 	return func() *database.DeviceSearch {
-		s.runDeviceSearch(search, network, logins, level)
+		s.runDeviceSearch(search, network, timeout, logins, level)
 		return search
 	}, nil
 }
@@ -219,12 +224,12 @@ func (s *ShellyService) keepRun(search *database.DeviceSearch) (ctx context.Cont
 
 // runDeviceSearch scans, stores what it finds, reads the settings of each found device and records
 // how far it is. It stops when the row is no longer its own.
-func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network string, logins []deviceLogin,
-	level slog.Level) {
+func (s *ShellyService) runDeviceSearch(search *database.DeviceSearch, network string, timeout time.Duration,
+	logins []deviceLogin, level slog.Level) {
 	ctx, record, end := s.keepRun(search)
 	defer end()
 
-	devices, notSaved, timedOut, err := s.scanAndStore(ctx, network, level)
+	devices, notSaved, timedOut, err := s.scanAndStore(ctx, network, search.Networks, timeout, level)
 	if err != nil {
 		s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
 			Error("Discovery failed")
@@ -551,26 +556,16 @@ func (s *ShellyService) keepWorkingLoginLocked(device *database.Device, user, pa
 	return true
 }
 
-// scanAndStore scans the networks of network and stores every device found. notSaved holds those
-// found that could not be stored; timedOut says that the scan ran out of time, so some addresses
-// were not asked.
-func (s *ShellyService) scanAndStore(ctx context.Context, network string, level slog.Level) (devices []DiscoveredDevice,
-	notSaved []discovery.ShellyDevice, timedOut bool, err error) {
+// scanAndStore scans networks, which is what network stands for, and stores every device found.
+// notSaved holds those found that could not be stored; timedOut says that the scan ran out of time,
+// so some addresses were not asked.
+func (s *ShellyService) scanAndStore(ctx context.Context, network string, networks []string, timeout time.Duration,
+	level slog.Level) (devices []DiscoveredDevice, notSaved []discovery.ShellyDevice, timedOut bool, err error) {
 	s.logger.WithFields(map[string]any{"network": network, "component": "service"}).
 		Log(ctx, level, "Starting device discovery")
 
-	networks, err := s.DiscoveryNetworks(network)
-	if err != nil {
-		return nil, nil, false, err
-	}
-
-	// Use timeout from config or default
-	timeout := time.Duration(s.Config.Discovery.Timeout) * time.Second
-	if timeout <= 0 {
-		timeout = 2 * time.Second
-	}
 	s.logger.WithFields(map[string]any{
-		"networks": networks, "timeout": s.Config.Discovery.Timeout, "component": "service",
+		"networks": networks, "timeout": int(timeout / time.Second), "component": "service",
 	}).Debug("Discovery configuration")
 
 	ctx, cancel := context.WithTimeout(ctx, s.scanTime(networks, timeout))

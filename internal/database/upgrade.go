@@ -108,7 +108,15 @@ var upgradeSteps = func() []upgradeStep {
 		}},
 		{number: keyStep, name: "stored passwords may be encrypted", needs: keyStep, run: createKeyTable,
 			adds: []string{"encryption_key.id", "encryption_key.key_id", "encryption_key.word", "encryption_key.cleanup_owed"}},
+		// needs stays 0: an older server only leaves the table alone, and runs on its configuration.
+		{number: 23, name: "settings changed on the page", run: createPageSettings, adds: []string{"page_settings"}},
 	}
+}
+
+// createPageSettings is step 23: the table of the settings that a person changed on the Admin page.
+// Step 1 builds it on a new database.
+func createPageSettings(db *gorm.DB, _ *logging.Logger) error {
+	return provider.SealOperationError(db.AutoMigrate(&PageSetting{}))
 }
 
 // createDeviceWaits is step 18: the table of the devices that are waited for. Step 1 builds it on a
@@ -262,6 +270,7 @@ func baseModels() []any {
 		&ProvisioningSessionDevice{},
 		&SearchSchedule{},
 		&DeviceWait{},
+		&PageSetting{},
 	}, configuration.Models()...)
 }
 
