@@ -89,11 +89,19 @@ The server does not start without an encryption key, and every older server must
 starts. Do not upgrade as above, but so:
 
 1. [Back up](#back-up). The backup holds your stored passwords readable: keep it where nobody else can read it.
-2. If you have no encryption key, make one and put it in a Secret. Keep a copy of the key outside the cluster,
-   as [Install](kubernetes.md#install) step 3 shows.
+2. The new version reads the encryption key from the Secret `shelly-manager-encryption`. If you have no key yet,
+   this makes one and puts it there. Keep a copy of the key outside the cluster, as
+   [Install](kubernetes.md#install) step 3 shows.
 
    ```sh
    openssl rand -base64 32 | tr -d '\n' |
+     kubectl -n shelly-manager create secret generic shelly-manager-encryption --from-file=encryption-key=/dev/stdin
+   ```
+
+   If you have a key already, put that one there instead: run this, paste the key, press Enter and then Ctrl-D.
+
+   ```sh
+   tr -d '\n' |
      kubectl -n shelly-manager create secret generic shelly-manager-encryption --from-file=encryption-key=/dev/stdin
    ```
 
@@ -123,7 +131,9 @@ starts. Do not upgrade as above, but so:
 
 Stop every server first: a changed Secret restarts no pod, and a running server keeps the old key.
 
-Where your Secret has another name (`encryptionKeySecret`), write that name in these commands.
+Where your Secret has another name (`encryptionKeySecret`), write that name in these commands. Where Flux or
+another tool writes the Secret from Git, change it there at each step instead of patching it: the tool puts its own
+value back.
 
 1. Set `stopped: true`, and wait until no server pod is left.
 2. Make the new key with `openssl rand -base64 32`, and keep a copy. Keep the old key too, as long as you keep
@@ -161,9 +171,9 @@ Where your Secret has another name (`encryptionKeySecret`), write that name in t
 
    Then restart the server as under [Changed Secret](#changed-secret), so that no pod holds the old key.
 
-**If the present key is lost,** you need its id. In step 2, write only the new key in `keys.yaml`, without the
-`encryption-key-old` line, and start one server as in step 3. It refuses to start, and its log names the id of
-the lost key. Set `stopped: true` again. Going on removes what only the lost key opens: the stored passwords and
+**If the present key is lost,** you need its id. In step 2, write the new key in `keys.yaml`, and
+`encryption-key-old: ""` so that no earlier value stays. Start one server as in step 3. It refuses to start, and
+its log names the id of the lost key. Set `stopped: true` again. Going on removes what only the lost key opens: the stored passwords and
 other secrets. Set-up tasks that are not finished fail, and stored export files made with that key stay closed. To
 go on, patch the Secret again, now with `encryption-key-old: "lost:<id>"`, and do steps 3 to 5.
 
