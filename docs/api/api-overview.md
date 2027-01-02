@@ -541,10 +541,14 @@ A `pending`, `preapproved` or `rejected` row shows its state as `status` and is 
 
 ---
 
-### 17. Admin Operations (1 endpoint)
+### 17. Admin Operations (5 endpoints)
 
 | Method | Endpoint | Description | Input |
 |--------|----------|-------------|-------|
+| GET | `/api/v1/admin/configuration` | How the running server is set up; secrets only as `set` or `not set` | |
+| GET | `/api/v1/admin/settings` | The [networks to search, the search wait and the log level](../guides/ui-guide.md#admin-page-search-for-devices-and-log), each with where its value comes from | |
+| PUT | `/api/v1/admin/settings/{name}` | Set one of `discovery.networks`, `discovery.timeout` or `logging.level` (`409` where the configuration fixes it) | `{value}` |
+| DELETE | `/api/v1/admin/settings/{name}` | Set it back to the default (`409` where the configuration fixes it) | |
 | POST | `/api/v1/admin/rotate-admin-key` | Rotate API key (`400` for a blank key or one that starts or ends with whitespace) | `{new_key}` |
 
 ---

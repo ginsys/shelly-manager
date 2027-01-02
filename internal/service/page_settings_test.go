@@ -120,6 +120,18 @@ func TestPageSettings_TheConfigurationWins(t *testing.T) {
 	}
 }
 
+// A configured word that the logger does not know is shown as the level that the logger uses.
+func TestPageSettings_ShowTheLevelInUse(t *testing.T) {
+	for word, used := range map[string]string{"": "info", "verbose": "info", "WARN": "warn", "debug": "debug"} {
+		cfg := pageConfig()
+		cfg.Logging.Level = word
+		settings, err := NewService(createTestDB(t), cfg).PageSettings(context.Background())
+		require.NoError(t, err)
+		require.Len(t, settings, 3)
+		assert.Equal(t, used, settings[2].Value, "%q", word)
+	}
+}
+
 func TestPageSettings_Refusals(t *testing.T) {
 	db := createTestDB(t)
 	server := NewService(db, pageConfig())
@@ -172,6 +184,12 @@ func TestPageSettings_ALookDoesNotUndoASave(t *testing.T) {
 		server.levelLock.Unlock()
 		saved <- <-saved
 	}
+	// A save that sets the level without the lock ends while the look is held.
+	select {
+	case early := <-saved:
+		saved <- early
+	case <-time.After(time.Second):
+	}
 	close(goOn)
 	require.NoError(t, <-saved)
 	<-looked
@@ -180,6 +198,40 @@ func TestPageSettings_ALookDoesNotUndoASave(t *testing.T) {
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.NotContains(t, string(content), "quiet")
+}
+
+// A read of the log level that the database does not answer ends by itself and keeps the level.
+func TestPageSettings_TheReadOfTheLogLevelEnds(t *testing.T) {
+	limit := levelReadLimit
+	levelReadLimit = 10 * time.Millisecond
+	t.Cleanup(func() { levelReadLimit = limit })
+	path := filepath.Join(t.TempDir(), "server.log")
+	logger, err := logging.New(logging.Config{Level: "info", Format: "json", Output: path})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = logger.Close() })
+	db := createTestDB(t)
+	server := NewServiceWithLogger(db, pageConfig(), logger)
+	require.NoError(t, database.SavePageSetting(db.GetDB(), SettingLogLevel, "debug"))
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	require.NoError(t, db.GetDB().Callback().Query().Before("gorm:query").Register("no answer", func(tx *gorm.DB) {
+		select {
+		case <-tx.Statement.Context.Done():
+		case <-release:
+		}
+	}))
+	done := make(chan struct{})
+	go func() { server.ApplyLogLevel(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read of the log level does not end")
+	}
+	logger.Debug("not taken over")
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "Could not read the log level")
+	assert.NotContains(t, string(content), "not taken over")
 }
 
 // A setting that says nothing about the log does not wait for a look at the log level.
