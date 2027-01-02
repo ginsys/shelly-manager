@@ -481,8 +481,9 @@ starts. Do not upgrade as above, but so:
 
 1. [Back up](kubernetes-upgrade-and-recovery.md#back-up). The backup holds your stored passwords readable: keep
    it where nobody else can read it.
-2. If you have no encryption key, make one, put it in the Secret `shelly-manager-encryption` and keep a copy of
-   it outside the cluster: [Install](kubernetes.md#install), step 3.
+2. Put your encryption key in the Secret `shelly-manager-encryption`, and keep a copy of it outside the cluster.
+   [Step 2 of the Flux route](kubernetes-upgrade-and-recovery.md#from-v070-beta10-or-older) has the command, for a
+   new key and for one you have already.
 3. Stop the server (step 1 of [Go back](#go-back)), and every other server and command that uses this database.
 4. Do the two upgrade steps above.
 5. Look in the logs for `Stored passwords are now encrypted with key`.
