@@ -192,8 +192,8 @@ An installation that is set up from outside, for example on Kubernetes, sets `se
 while `security.cors.allowed_origins` is empty, and needs MySQL 8.0.17 or later (see
 `docs/security/SECURITY_SECRETS.md`, "Managed deployment").
 
-Saved passwords are stored encrypted with `SHELLY_SECURITY_ENCRYPTION_KEY` (make one with `openssl rand -base64 32`).
-Keep a copy of it outside the server. A managed installation does not start without it; see
+With `SHELLY_SECURITY_ENCRYPTION_KEY` set (make one with `openssl rand -base64 32`), saved passwords are stored
+encrypted. Keep a copy of the key outside the server. A managed installation does not start without it; see
 `docs/security/SECURITY_SECRETS.md`, "Stored passwords".
 
 Each secret also takes a `_FILE` form, for example `SHELLY_SECURITY_ADMIN_API_KEY_FILE=/run/secrets/admin_key`

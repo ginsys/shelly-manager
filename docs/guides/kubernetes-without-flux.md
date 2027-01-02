@@ -499,7 +499,8 @@ To replace the key later, see [Replace the encryption key](kubernetes-upgrade-an
 with these differences:
 
 - Stop the server as in step 3 above, and start it with `kubectl apply -k mine`.
-- With more than one pod, set `count: 1` in `mine/kustomization.yaml` first, and your count again at the end.
+- With more than one pod, set `count: 1` in `mine/kustomization.yaml` first. At the end set your count again, and
+  apply once more.
 - To restart the server after you took the old key out, run
   `kubectl -n shelly-manager rollout restart deployment/shelly-manager`.
 
