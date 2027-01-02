@@ -1069,6 +1069,41 @@ components:
             Exactly five fields. A sixth field, a descriptor such as @hourly, a TZ= prefix
             and a spec that never fires (0 0 30 2 *) are refused.
 
+    PageSettingsResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                settings:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                        enum: [discovery.networks, discovery.timeout, logging.level]
+                      value:
+                        type: string
+                        description: Several networks are separated by a comma and a space.
+                      origin:
+                        type: string
+                        enum: [default, file, variable, secret_file, set_on_page]
+                        description: The value can be changed where this is default or set_on_page.
+                      variable:
+                        type: string
+                        description: The environment variable that fixes the setting, or its _FILE form.
+                      page_value_unused:
+                        type: boolean
+                        description: A value is stored and the configuration fixes the setting. Absent otherwise.
+                    required: [name, value, origin]
+                several_servers:
+                  type: boolean
+                  description: More than one server can run on the database, as on any but SQLite.
+              required: [settings, several_servers]
+
     DriftCheckResponse:
       allOf:
         - $ref: '#/components/schemas/APIResponse'
@@ -1797,7 +1832,7 @@ paths:
                                   type: string
                                 origin:
                                   type: string
-                                  enum: [default, file, variable, secret_file, changed_on_page, changed_while_running]
+                                  enum: [default, file, variable, secret_file, changed_on_page, changed_while_running, set_on_page]
                                 variable:
                                   type: string
                                   description: >-
@@ -1805,8 +1840,100 @@ paths:
                                     commas, for a setting made of entries), or its _FILE form for a secret
                                     file. Absent for the other origins.
                               required: [name, group, value, origin]
+                          page_values_unread:
+                            type: boolean
+                            description: >-
+                              The values set on the Admin page could not be read, so the rows come from the
+                              configuration only. Absent otherwise.
         '401':
           description: An admin key is set and the request carries no valid one
+
+  /api/v1/admin/settings:
+    get:
+      tags: [Admin]
+      summary: The settings that can change while the server runs
+      description: >-
+        The networks to search (discovery.networks), the wait for a device to answer in seconds
+        (discovery.timeout) and the log level (logging.level), as the server uses them now. For each, the
+        configuration of the server wins where it sets one, then the stored value, then the default.
+      operationId: getPageSettings
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The three settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageSettingsResponse'
+        '401':
+          description: An admin key is set and the request carries no valid one
+
+  /api/v1/admin/settings/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [discovery.networks, discovery.timeout, logging.level]
+    put:
+      tags: [Admin]
+      summary: Set one setting
+      description: Stores the value in the database. It stays after a restart and every server of the database uses it.
+      operationId: setPageSetting
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                value:
+                  type: string
+                  description: >-
+                    IPv4 networks such as 192.168.1.0/24, separated by commas or spaces; whole seconds from 1
+                    to 30; or debug, info, warn or error.
+              required: [value]
+      responses:
+        '200':
+          description: The three settings as they are now
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageSettingsResponse'
+        '400':
+          description: The body or the value is not accepted (VALIDATION_FAILED); nothing is stored
+        '401':
+          description: An admin key is set and the request carries no valid one
+        '404':
+          description: The name is none of the three
+        '409':
+          description: The configuration of this server fixes the setting; nothing is stored
+    delete:
+      tags: [Admin]
+      summary: Set one setting back to its default
+      operationId: resetPageSetting
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: The three settings as they are now
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageSettingsResponse'
+        '401':
+          description: An admin key is set and the request carries no valid one
+        '404':
+          description: The name is none of the three
+        '409':
+          description: The configuration of this server fixes the setting
 
   # Device Endpoints
   /api/v1/devices:

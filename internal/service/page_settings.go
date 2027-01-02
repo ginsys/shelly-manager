@@ -13,6 +13,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/logging"
 )
 
 // The settings that a person can change on the Admin page where the configuration does not fix them.
@@ -92,7 +93,7 @@ func (s *ShellyService) PageSettings(ctx context.Context) ([]PageSetting, error)
 		case SettingTimeout:
 			setting.Value = strconv.Itoa(int(s.waitFrom(stored) / time.Second))
 		case SettingLogLevel:
-			setting.Value = s.levelFrom(stored)
+			setting.Value = logging.LevelName(s.levelFrom(stored))
 		}
 		settings = append(settings, setting)
 	}
@@ -153,16 +154,16 @@ func (s *ShellyService) changeable(name string) (func(string) (string, error), e
 
 // storedFor is what is stored, for the use of one setting: nothing where the configuration fixes it,
 // which then needs no database.
-func (s *ShellyService) storedFor(name string) (map[string]string, error) {
+func (s *ShellyService) storedFor(ctx context.Context, name string) (map[string]string, error) {
 	if s.Config.Origin(name).Fixed() || s.DB == nil {
 		return nil, nil
 	}
-	return database.PageSettings(s.DB.GetDB())
+	return database.PageSettings(s.DB.GetDB().WithContext(ctx))
 }
 
 // Networks are the networks that a search with none of its own scans now.
 func (s *ShellyService) Networks() ([]string, error) {
-	stored, err := s.storedFor(SettingNetworks)
+	stored, err := s.storedFor(context.Background(), SettingNetworks)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +172,7 @@ func (s *ShellyService) Networks() ([]string, error) {
 
 // searchWait is how long a search waits for a device now.
 func (s *ShellyService) searchWait() (time.Duration, error) {
-	stored, err := s.storedFor(SettingTimeout)
+	stored, err := s.storedFor(context.Background(), SettingTimeout)
 	if err != nil {
 		return 0, err
 	}
@@ -205,12 +206,17 @@ func (s *ShellyService) levelFrom(stored map[string]string) string {
 	return s.Config.Logging.Level
 }
 
-// ApplyLogLevel gives the log the level that counts now. A read that fails leaves the level as it is
-// and is logged once, until a read works again.
+// levelReadLimit ends a read of the log level: the look for joined devices and a save wait for it.
+var levelReadLimit = 3 * time.Second
+
+// ApplyLogLevel gives the log the level that counts now. A read that fails or does not end in time
+// leaves the level as it is and is logged once, until a read works again.
 func (s *ShellyService) ApplyLogLevel() {
 	s.levelLock.Lock()
 	defer s.levelLock.Unlock()
-	stored, err := s.storedFor(SettingLogLevel)
+	ctx, cancel := context.WithTimeout(context.Background(), levelReadLimit)
+	defer cancel()
+	stored, err := s.storedFor(ctx, SettingLogLevel)
 	if err != nil {
 		if !s.levelUnread {
 			s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).

@@ -10,7 +10,7 @@ import (
 const searchLook = 30 * time.Second
 
 // joinLook is how often the server looks for devices that wait to be configured, and for a log level
-// set on the Admin page of another server. The Log card of the page names these 5 seconds.
+// set on the Admin page of another server. The guides name these 5 seconds.
 var joinLook = 5 * time.Second
 
 // searchStopWait is how long a stop waits for a look in progress: one that hangs on the database

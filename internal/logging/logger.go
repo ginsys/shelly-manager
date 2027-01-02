@@ -38,6 +38,12 @@ func (l *Logger) SetLevel(level string) {
 	l.level.Set(parsed)
 }
 
+// LevelName is the level, one of the four, that a logger uses for a word.
+func LevelName(word string) string {
+	level, _ := parseLevel(word)
+	return strings.ToLower(level.String())
+}
+
 // New creates a new structured logger
 func New(config Config) (*Logger, error) {
 	// Set default values
