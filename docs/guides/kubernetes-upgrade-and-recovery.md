@@ -134,8 +134,8 @@ starts. Do not upgrade as above, but so:
    kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again half
-   a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   Where the line is not there (log level `warn` or `error`, or an earlier start did the work), reload the Devices
+   page, and look again half a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
    enter again could not be loaded". By then the page has its answer or has given up.
 
 ## Replace the encryption key
@@ -247,7 +247,7 @@ says about keys is not for it. In its `restore-job.yaml` put these lines in plac
 ```yaml
           command: ["sh", "-c"]
           args:
-            - f=/data/exports/data/backups/BACKUP-FILE-NAME; ls "$f" && mkdir /data/upgraded &&
+            - f="/data/exports/data/backups/BACKUP-FILE-NAME"; ls "$f" && mkdir /data/upgraded &&
               mv /data/shelly.db* /data/upgraded/ &&
               /app/shelly-manager restore --config=/app/configs/shelly-manager.yaml "$f"
 ```

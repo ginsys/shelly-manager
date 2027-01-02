@@ -332,8 +332,8 @@ starts. Upgrade like this:
    docker compose logs shelly-manager
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again half
-   a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   Where the line is not there (log level `warn` or `error`, or an earlier start did the work), reload the Devices
+   page, and look again half a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
    enter again could not be loaded". By then the page has its answer or has given up.
 
 ### From v0.7.0-beta.1 or older
@@ -414,7 +414,7 @@ The old version restores the backup itself, so go back to v0.7.0-beta.1 or later
    ```
 
 4. Move the upgraded database aside and restore your backup, with its path in place of both `<path>`. Nothing
-   is deleted.
+   is deleted. Where you gave the database another name than `shelly.db`, use that name.
 
    ```sh
    docker compose run --rm shelly-manager sh -c 'ls "<path>" && mkdir /data/upgraded && mv /data/shelly.db* /data/upgraded/ && ./shelly-manager restore "<path>"'

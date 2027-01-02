@@ -358,8 +358,8 @@ starts. Upgrade like this:
    sudo journalctl -u shelly-manager
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again half
-   a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   Where the line is not there (log level `warn` or `error`, or an earlier start did the work), reload the Devices
+   page, and look again half a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
    enter again could not be loaded". By then the page has its answer or has given up.
 
 ## Go back
@@ -402,7 +402,8 @@ v0.7.0-beta.2.
    sudo systemctl daemon-reload
    ```
 
-4. Move the upgraded database aside, with the backup's path in place of `<path>`. Nothing is deleted.
+4. Move the upgraded database aside, with the backup's path in place of `<path>`. Nothing is deleted. Where your
+   database has another name or folder, use it here and in step 5.
 
    ```sh
    sudo sh -c 'cd /var/lib/shelly-manager && ls "<path>" && mkdir upgraded && mv shelly.db* upgraded/'

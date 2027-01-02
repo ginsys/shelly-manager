@@ -32,7 +32,7 @@ var jobCommand = regexp.MustCompile(`(?s)command: \["/app/shelly-manager"\].*?\n
 func asideCommand(file, folder string) string {
 	return `command: ["sh", "-c"]
           args:
-            - f=/data/exports/data/backups/` + file + `; ls "$f" && mkdir ` + folder + ` &&
+            - f="/data/exports/data/backups/` + file + `"; ls "$f" && mkdir ` + folder + ` &&
               mv /data/shelly.db* ` + folder + `/ &&
               /app/shelly-manager restore --config=/app/configs/shelly-manager.yaml "$f"
           env:`
