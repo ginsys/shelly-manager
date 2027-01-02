@@ -113,7 +113,8 @@ starts. Do not upgrade as above, but so:
    its `encryption-key` is your key, go on. Otherwise write your key into it: make `keys.yaml` with the
    `encryption-key` line alone and run the patch, as in [Replace the encryption key](#replace-the-encryption-key),
    step 2. Where it lists `encryption-key-old` too, take that out with the command of step 5 there. Where a tool
-   writes the Secret from Git, make both changes in Git instead, or the tool puts the old content back.
+   writes the Secret from Git, make both changes in Git instead, or the tool puts the old content back. Then go on
+   only when the Secret in the cluster has them, as that section shows.
 
 3. Set `stopped: true`, and wait until no server pod is left. Stop every other server and command that uses this
    database too.
@@ -288,7 +289,9 @@ as the server is back.
    Outside the cluster, run `docker compose stop agent` on the agent's machine, in the folder of its `compose.yaml`.
 2. Restore the database, as below. Then start the server; when you [go back](#go-back), only as its step 3 says.
    Cancel the old tasks under **Earlier set-ups** (a button of the **New devices** page), and on the **Wi-Fi agents**
-   card of the **Admin** page reject the agents that you do not want. The agents are as they were at the backup: one you rejected since is back.
+   card of the **Admin** page reject the agents that you do not want. In an older version these are the
+   **Provisioning Tasks** and **Provisioning Agents** pages. The agents are as they were at the backup: one you
+   rejected since is back.
 3. Only then start the agent again. One that you approved after the backup asks for approval again.
 
 ### Restore SQLite

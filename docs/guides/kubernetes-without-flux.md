@@ -544,7 +544,8 @@ upgrade. Everything written after the backup is lost.
      kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager
    ```
 
-2. Restore, with the `release` folder of the **older** version. With SQLite, do
+2. Restore, with the `release` folder of the **older** version, which only releases after v0.7.0-beta.1 have as a
+   download. With SQLite, do
    [Go back with SQLite](kubernetes-upgrade-and-recovery.md#go-back-with-sqlite), with `release/restore-job.yaml`,
    and of [Restore SQLite](kubernetes-upgrade-and-recovery.md#restore-sqlite) its steps 2 to 4 only.
    With PostgreSQL or MySQL, [load your dump into a new, empty database](#restore).
