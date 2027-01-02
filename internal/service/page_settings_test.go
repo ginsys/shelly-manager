@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/database"
@@ -126,18 +128,57 @@ func TestPageSettings_Refusals(t *testing.T) {
 		assert.ErrorIs(t, server.ResetPageSetting(name), ErrNoPageSetting, name)
 	}
 	for name, values := range map[string][]string{
-		SettingNetworks: {"", " ,\n", "192.168.1.1", "-1", "192.168.1.0/33", "2001:db8::/64", "192.168.1.0/24, x"},
-		SettingTimeout:  {"", "0", "61", "2.5", "-1", "5s", "5\n6"},
+		SettingNetworks: {"", " ,\n", "192.168.1.1", "-1", "192.168.1.0/33", "2001:db8::/64", "192.168.1.0/24, x",
+			strings.Repeat("192.0.2.0/24,", 5100)}, // more than MySQL holds
+		SettingTimeout:  {"", "0", "31", "2.5", "-1", "5s", "5\n6"},
 		SettingLogLevel: {"", "INFO", "verbose", "-1", "info\nwarn"},
 	} {
 		for _, value := range values {
 			var refused SettingValueError
-			assert.True(t, errors.As(server.SetPageSetting(name, value), &refused), "%s %q", name, value)
+			assert.True(t, errors.As(server.SetPageSetting(name, value), &refused), "%s %.40q", name, value)
 		}
 	}
 	stored, err := database.PageSettings(db.GetDB())
 	require.NoError(t, err)
 	assert.Empty(t, stored)
+}
+
+// The timer's look has read the level when a person saves another one: the saved level is the one in
+// use afterwards. The look is held between its read and its use of the level.
+func TestPageSettings_ALookDoesNotUndoASave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.log")
+	logger, err := logging.New(logging.Config{Level: "info", Format: "json", Output: path})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = logger.Close() })
+	db := createTestDB(t)
+	server := NewServiceWithLogger(db, pageConfig(), logger)
+	require.NoError(t, database.SavePageSetting(db.GetDB(), SettingLogLevel, "debug"))
+
+	read, goOn := make(chan struct{}), make(chan struct{})
+	var held atomic.Bool
+	require.NoError(t, db.GetDB().Callback().Query().After("gorm:query").Register("hold the look", func(*gorm.DB) {
+		if held.CompareAndSwap(false, true) {
+			close(read)
+			<-goOn
+		}
+	}))
+	looked, saved := make(chan struct{}), make(chan error, 1)
+	go func() { server.ApplyLogLevel(); close(looked) }()
+	<-read
+	go func() { saved <- server.SetPageSetting(SettingLogLevel, "error") }()
+	select {
+	case early := <-saved: // a save that does not wait for the look has ended long before this
+		saved <- early
+	case <-time.After(time.Second):
+	}
+	close(goOn)
+	require.NoError(t, <-saved)
+	<-looked
+
+	logger.Warn("quiet")
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "quiet")
 }
 
 // The level counts for the loggers that were made from the one of the service, and a server takes

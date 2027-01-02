@@ -17,7 +17,7 @@ import (
 
 // The settings that a person can change on the Admin page where the configuration does not fix them.
 // One is decided in this order: the configuration of the server, then the page, then the default. A
-// fixed one is never read from the database, and s.Config is never changed.
+// value that the database holds for a fixed one does not count, and s.Config is never changed.
 const (
 	SettingNetworks = "discovery.networks"
 	SettingTimeout  = "discovery.timeout"
@@ -200,15 +200,18 @@ func (s *ShellyService) levelFrom(stored map[string]string) string {
 // ApplyLogLevel gives the log the level that counts now. A read that fails leaves the level as it is
 // and is logged once, until a read works again.
 func (s *ShellyService) ApplyLogLevel() {
+	s.levelLock.Lock()
+	defer s.levelLock.Unlock()
 	stored, err := s.storedFor(SettingLogLevel)
 	if err != nil {
-		if !s.levelUnread.Swap(true) {
+		if !s.levelUnread {
 			s.logger.WithFields(map[string]any{"error": err.Error(), "component": "service"}).
 				Warn("Could not read the log level set on the Admin page; the level stays as it is")
 		}
+		s.levelUnread = true
 		return
 	}
-	s.levelUnread.Store(false)
+	s.levelUnread = false
 	s.logger.SetLevel(s.levelFrom(stored))
 }
 
@@ -225,13 +228,18 @@ func checkNetworks(value string) (string, error) {
 			return "", SettingValueError(fmt.Sprintf("%q is not a network, such as 192.168.1.0/24", network))
 		}
 	}
-	return strings.Join(networks, ","), nil
+	joined := strings.Join(networks, ",")
+	if len(joined) > 65535 { // what the column holds on MySQL
+		return "", SettingValueError("This list of networks is too long: enter at most 65535 characters")
+	}
+	return joined, nil
 }
 
+// checkTimeout takes no more than 30 seconds: adding a device by its address waits no longer.
 func checkTimeout(value string) (string, error) {
 	seconds, err := strconv.Atoi(strings.TrimSpace(value))
-	if err != nil || seconds < 1 || seconds > 60 {
-		return "", SettingValueError("Enter a whole number of seconds from 1 to 60")
+	if err != nil || seconds < 1 || seconds > 30 {
+		return "", SettingValueError("Enter a whole number of seconds from 1 to 30")
 	}
 	return strconv.Itoa(seconds), nil
 }

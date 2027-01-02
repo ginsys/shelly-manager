@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -116,6 +117,18 @@ func TestPageSettings_Routes(t *testing.T) {
 		assert.Contains(t, response.Body.String(), c.says, "%s %s %s", c.method, c.name, c.body)
 	}
 
+	// A second value after the first is refused too, also in a body that no middleware reads as JSON.
+	two := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/discovery.networks",
+		strings.NewReader(`{"value":"203.0.113.0/24"} {"value":"192.0.2.0/24"}`))
+	two.Header.Set("User-Agent", "Mozilla/5.0")
+	two.Header.Set("Content-Type", "text/plain")
+	two.Header.Set("Authorization", "Bearer "+settingsAdmin)
+	refused := httptest.NewRecorder()
+	s.router.ServeHTTP(refused, two)
+	assert.Equal(t, http.StatusBadRequest, refused.Code, refused.Body.String())
+	found, _ = settings(t, s.call(http.MethodGet, "/api/v1/admin/settings", settingsAdmin, ""))
+	assert.Equal(t, "198.51.100.0/24 (set_on_page)", found["discovery.networks"])
+
 	found, _ = settings(t, s.call(http.MethodDelete, "/api/v1/admin/settings/discovery.networks", settingsAdmin, ""))
 	assert.Equal(t, "192.0.2.0/24 (default)", found["discovery.networks"])
 
@@ -123,6 +136,9 @@ func TestPageSettings_Routes(t *testing.T) {
 	require.NoError(t, s.handler.DB.GetDB().Migrator().DropTable(&database.PageSetting{}))
 	answer := s.call(http.MethodPost, "/api/v1/discover", settingsAdmin, `{}`)
 	assert.Equal(t, http.StatusInternalServerError, answer.Code, answer.Body.String())
+	// A search of a network of its own needs no stored list. IPv6 is refused before anything is sent.
+	answer = s.call(http.MethodPost, "/api/v1/discover", settingsAdmin, `{"network":"2001:db8::/64"}`)
+	assert.Equal(t, http.StatusBadRequest, answer.Code, answer.Body.String())
 }
 
 // All settings is where a person looks up the database settings when the database does not answer.
@@ -164,10 +180,6 @@ func TestPageSettings_AllSettingsWithoutTheDatabase(t *testing.T) {
 // A change on one server counts on another server of the same database.
 func checkPageSettingsOnTwoServers(t *testing.T, db provider.DatabaseConfig, several bool) {
 	first, second := newSettingsServer(t, db), newSettingsServer(t, db)
-	// The database of a provider run keeps its rows from the run before.
-	for _, name := range []string{"discovery.networks", "logging.level"} {
-		settings(t, first.call(http.MethodDelete, "/api/v1/admin/settings/"+name, settingsAdmin, ""))
-	}
 	networks, err := second.handler.Service.Networks() // it has read before the other one saves
 	require.NoError(t, err)
 	assert.Equal(t, []string{"192.0.2.0/24"}, networks)
@@ -178,7 +190,10 @@ func checkPageSettingsOnTwoServers(t *testing.T, db provider.DatabaseConfig, sev
 	networks, err = second.handler.Service.Networks()
 	require.NoError(t, err)
 	assert.Equal(t, []string{"203.0.113.0/24"}, networks)
+	debugging := func() bool { return second.handler.logger.Enabled(context.Background(), slog.LevelDebug) }
+	assert.False(t, debugging())
 	second.handler.ApplyLogLevel()
+	assert.True(t, debugging(), "the log of the other server")
 	found, many := settings(t, second.call(http.MethodGet, "/api/v1/admin/settings", settingsAdmin, ""))
 	assert.Equal(t, "debug (set_on_page)", found["logging.level"])
 	assert.Equal(t, several, many)

@@ -38,10 +38,12 @@ func (h *Handler) DiscoverHandler(w http.ResponseWriter, r *http.Request) {
 		h.writeBusyPutBack(w, r)
 		return
 	}
-	if _, err := h.Service.Networks(); err != nil {
-		leave()
-		h.writeSettingsReadError(w, r, err)
-		return
+	if network == "auto" {
+		if _, err := h.Service.Networks(); err != nil {
+			leave()
+			h.writeSettingsReadError(w, r, err)
+			return
+		}
 	}
 	// The discovery answers nobody, so what it would refuse is refused here.
 	if _, err := h.Service.DiscoveryNetworks(network); err != nil {
