@@ -492,9 +492,9 @@ starts. Do not upgrade as above, but so:
    kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page and wait until it
-   has loaded, a few seconds: it shows your devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
-   loaded".
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again some
+   seconds after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   enter again could not be loaded".
 
 To replace the key later, see [Replace the encryption key](kubernetes-upgrade-and-recovery.md#replace-the-encryption-key),
 with these differences:
@@ -511,6 +511,9 @@ A release that does not know `admin_auth` needs an admin key: before you go back
 `shelly-manager-keys` and take the two changes of [Without an admin key](#without-an-admin-key) out of your folder.
 
 With [the agent's own port](#the-agents-own-port), read its last paragraph first.
+
+**Going back to v0.7.0-beta.10 or older from a newer version, do not try the older tag first:** get the files of
+the older version, do not apply them yet, and start with the numbered steps below.
 
 First get the files of the older version and `kubectl apply -k mine`. The older server checks by itself whether
 it may use the database. If it may, it becomes ready, and you are done.
@@ -532,7 +535,8 @@ example a quota of your namespace.
 For that restore, keep the files of the older version, and go back with the backup you made before the
 upgrade. Everything written after the backup is lost.
 
-1. Stop the server, and wait until the second command shows no pod:
+1. Stop the server, and every other server and command that uses this database. Wait until the second command
+   shows no pod:
 
    ```sh
    kubectl -n shelly-manager scale deployment/shelly-manager --replicas=0 &&
@@ -540,7 +544,8 @@ upgrade. Everything written after the backup is lost.
    ```
 
 2. Restore, with the `release` folder of the **older** version. With SQLite, do
-   [Go back with SQLite](kubernetes-upgrade-and-recovery.md#go-back-with-sqlite), with `release/restore-job.yaml`.
+   [Go back with SQLite](kubernetes-upgrade-and-recovery.md#go-back-with-sqlite), with `release/restore-job.yaml`,
+   and of [Restore SQLite](kubernetes-upgrade-and-recovery.md#restore-sqlite) its steps 2 to 4 only.
    With PostgreSQL or MySQL, [load your dump into a new, empty database](#restore).
 3. `kubectl apply -k mine`. This starts the server again.
 

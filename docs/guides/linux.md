@@ -189,7 +189,8 @@ The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`
 
 On the web page, open **Devices** and press **Search for devices**. To search from a shell instead:
 
-1. Run this, paste your admin key and press Enter. Nothing shows, and the key stays out of your shell's history.
+1. In bash or zsh, run this, paste your admin key and press Enter. Nothing shows, and the key stays out of your
+   shell's history.
 
    ```sh
    read -rs key
@@ -296,7 +297,8 @@ An upgrade keeps both. Keep copies of your backups on another computer.
 ## Back up
 
 1. On the web page, open **Backups** (in an older version **Export & Import**, then **Backup Management**) and
-   make a backup. Keep the Output Directory that the form proposes, `./data/backups`.
+   make a backup. Keep the Output Directory that the form proposes, `./data/backups`. Leave **Include passwords**
+   on, where the form has it: a backup without them brings no password back after [Go back](#go-back).
 2. Copy the backups to a folder of your own.
 
    ```sh
@@ -356,18 +358,19 @@ starts. Upgrade like this:
    sudo journalctl -u shelly-manager
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page and wait until it
-   has loaded, a few seconds: it shows your devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
-   loaded".
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again some
+   seconds after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   enter again could not be loaded".
 
 ## Go back
 
 This puts back what you had before the upgrade, with the backup you made before it. Everything written after that
 backup is lost. It works with SQLite; for another database see [PostgreSQL or MySQL](#postgresql-or-mysql).
 
-The old version restores the backup itself, so go back to v0.7.0-beta.1 or later: v0.7.0-beta.0 cannot do it.
+The old version restores the backup itself. These steps need its archive, so go back to a release after
+v0.7.0-beta.2.
 
-1. Stop the server.
+1. Stop the server, and every other server and command that uses this database.
 
    ```sh
    sudo systemctl stop shelly-manager
@@ -379,15 +382,16 @@ The old version restores the backup itself, so go back to v0.7.0-beta.1 or later
    sudo find /var/lib/shelly-manager/exports -name '*.sqlite*'
    ```
 
-   A backup that lies elsewhere goes in first, so that the server's user can read it:
-   `sudo install -m 600 -o shelly-manager <file> /var/lib/shelly-manager/`.
+   A backup that lies elsewhere goes into the exports folder first, so that the server's user can read it:
+   `sudo install -m 600 -o shelly-manager "<file>" /var/lib/shelly-manager/exports/`.
 
 3. Point the link back at the old version and take its service file. A release that does not know
    `SHELLY_SECURITY_ADMIN_AUTH` needs an admin key: before you go back to one, write a key in
    `SHELLY_SECURITY_ADMIN_API_KEY` in `/etc/shelly-manager/environment`. A release that does not know
    `SHELLY_SERVER_AGENT_PORT` has no [port for the agent](#the-agents-own-port) and serves it on port 8080, only
-   where an admin key is set; the agent keeps its own key. Set a key, take `SHELLY_SECURITY_ADMIN_AUTH=none` out, and point the agent at an address of port
-   8080 that it reaches without a sign-in. Where there is none, stop the agent.
+   where an admin key is set; the agent keeps its own key. Set a key, take `SHELLY_SECURITY_ADMIN_AUTH=none` out,
+   and point the agent at an address of port 8080 that it reaches without a sign-in. Where there is none, stop the
+   agent.
 
    ```sh
    sudo ln -sfn shelly-manager_vX.Y.Z_linux_amd64 /opt/shelly-manager/current
@@ -414,10 +418,12 @@ The old version restores the backup itself, so go back to v0.7.0-beta.1 or later
      --property=WorkingDirectory=/opt/shelly-manager/current \
      --property=Environment=SHELLY_DATABASE_PATH=/var/lib/shelly-manager/shelly.db \
      --property=EnvironmentFile=/etc/shelly-manager/environment \
-     /opt/shelly-manager/current/shelly-manager restore <path>
+     /opt/shelly-manager/current/shelly-manager restore "<path>"
    ```
 
-6. Only after `Restored`, start the server: without a restore it would start with an empty database.
+   It says `Restored`, or `already holds this backup` where an earlier try restored it.
+
+6. Only after one of these two answers, start the server: without a restore it would start with an empty database.
 
    ```sh
    sudo systemctl start shelly-manager
@@ -450,7 +456,8 @@ The steps above use SQLite. For another database, add the settings in
 page's **Backup file** holds all data except the stored export files as a SQLite file, and **Restore** puts a file
 from the page's list back while the server runs. That does not help when the database itself is lost: back it up
 with its own tools, and make such a dump before every upgrade. A dump holds your data: run `umask 077` before
-you make it, so that only you can read the file.
+you make it and write a new file, so that only you can read it. A file that is there already keeps its own
+permissions.
 
 To go back after an upgrade, stop the server, load that dump into an **empty** database, name that database in
-your file, point the link at the old version and start it.
+your file, then do step 3 of [Go back](#go-back) and start the server.
