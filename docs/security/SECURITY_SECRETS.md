@@ -32,16 +32,22 @@ Two keys, two jobs. The admin key opens every guarded route (but see [the agent'
 
 The server stores the passwords of your devices, templates and notification channels encrypted with
 `SHELLY_SECURITY_ENCRYPTION_KEY`. In the install files the key stands beside the admin key. Keep a copy of it
-outside the server: without it the passwords cannot be read, also not from a backup. A
-[managed deployment](#managed-deployment) does not start without the key. Another installation starts and stores
-them readable.
+outside the server: without it the encrypted passwords cannot be read, in the database or in a backup of it. A
+[managed deployment](#managed-deployment) does not start without the key. Another installation starts without one
+and stores them readable, unless its database is already encrypted: such a database never starts without its key.
 
 - **To replace the key:** stop every server and every running command. Set the new key, and the present one as
   `SHELLY_SECURITY_ENCRYPTION_KEY_OLD`. Start one server. Its log says `Passwords encrypted again with key` (at
-  the log level `info`). Then take the old key out, and keep it as long as you keep backups that were made with it.
-- **If the key is lost:** set a new key, and `SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:<id>` with the id that the
-  server's log names. The server removes the stored passwords, says so and stops. Take that line out and start it
-  again. The Devices page lists what you have to type again.
+  the log level `info`). Then take the old key out and restart the server, so that it no longer holds that key.
+  Keep the old key as long as you keep backups that were made with it.
+- **If the key is lost:** set a new key and start the server. It refuses, and its log names the id of the lost key.
+  The next step removes what only the lost key opens, which are the stored passwords and other secrets: set-up
+  tasks that are not finished fail, and stored export files made with that key stay closed. Set
+  `SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:<id>` and start again: the server removes them, says so and stops. Take
+  that line out and start it again. The Devices page lists what you have to type again.
+
+After a change of these lines, recreate or restart the server: Compose `docker compose up -d`, systemd
+`sudo systemctl restart shelly-manager`.
 
 On Kubernetes, follow [Replace the encryption key](../guides/kubernetes-upgrade-and-recovery.md#replace-the-encryption-key).
 

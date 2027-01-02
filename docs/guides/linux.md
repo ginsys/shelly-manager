@@ -305,6 +305,8 @@ An upgrade keeps both. Keep copies of your backups on another computer.
 
 **An upgrade of the database cannot be undone, so back up first.** Read the notes of the release.
 
+**Coming from v0.7.0-beta.10 or older?** Do [that section](#from-v070-beta10-or-older) instead of these steps.
+
 1. [Back up](#back-up).
 2. Download, check and unpack the new version, as in [Install the program](#install-the-program) steps 1 to 3.
    The old version's folder stays.
@@ -321,13 +323,15 @@ An upgrade keeps both. Keep copies of your backups on another computer.
 your changes in a [drop-in file](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html)
 (`sudo systemctl edit shelly-manager`), which an upgrade does not replace.
 
-### If you have no encryption key yet
+### From v0.7.0-beta.10 or older
 
-The server does not start without one. Upgrade like this:
+The server does not start without an encryption key, and every older server must be stopped before the new one
+starts. Upgrade like this:
 
-1. [Back up](#back-up). Keep that backup: it is your way back.
-2. Make a key with `openssl rand -base64 32`. Keep a copy of it somewhere else. Add it to your file with
-   `sudoedit /etc/shelly-manager/environment`:
+1. [Back up](#back-up), with PostgreSQL or MySQL with the database's own tools. The backup holds your stored
+   passwords readable: keep it where nobody else can read it.
+2. If you have no encryption key, make one with `openssl rand -base64 32`. Keep a copy of it somewhere else. Add
+   it to your file with `sudoedit /etc/shelly-manager/environment`:
 
    ```text
    SHELLY_SECURITY_ENCRYPTION_KEY=<the key>
@@ -340,12 +344,15 @@ The server does not start without one. Upgrade like this:
    ```
 
 4. Do steps 2 and 3 of [Upgrade](#upgrade). They start the new server.
-5. Look in the log for `Stored passwords are now encrypted with key`. With the log level `warn` or `error` the line
-   does not appear: then the sign is that the Devices page does not say "Passwords are stored readable".
+5. Look in the log for `Stored passwords are now encrypted with key`.
 
    ```sh
    sudo journalctl -u shelly-manager
    ```
+
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page: it shows your
+   devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
+   loaded".
 
 ## Go back
 

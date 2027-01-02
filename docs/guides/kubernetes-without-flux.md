@@ -454,6 +454,8 @@ Upgrade one release at a time, and read its release notes.
 **[Back up](kubernetes-upgrade-and-recovery.md#back-up) before every upgrade: an upgrade of the database cannot
 be undone.**
 
+**Coming from v0.7.0-beta.10 or older?** Do [that section](#from-v070-beta10-or-older) instead.
+
 When you skip a release, stop the server first (step 1 of [Go back](#go-back)), and then do these steps.
 
 1. [Get the files](#get-the-files-of-a-release) of the new version. This replaces `release`.
@@ -472,24 +474,34 @@ only when the log of the new pod says `Database upgrade is waiting for these ser
 reason, such as an image that cannot be fetched, correct that reason instead. The server writes that line at
 log level `info`: with the level `warn` or `error` it does not appear, so set `info` to see it.
 
-### If you have no encryption key yet
+### From v0.7.0-beta.10 or older
 
-The server does not start without one. Do not upgrade as above, but so:
+The server does not start without an encryption key, and every older server must be stopped before the new one
+starts. Do not upgrade as above, but so:
 
-1. [Back up](kubernetes-upgrade-and-recovery.md#back-up). Keep that backup: it is your way back.
-2. Make the key, put it in the Secret `shelly-manager-encryption` and keep a copy of it outside the cluster:
-   [Install](kubernetes.md#install), step 3.
+1. [Back up](kubernetes-upgrade-and-recovery.md#back-up). The backup holds your stored passwords readable: keep
+   it where nobody else can read it.
+2. If you have no encryption key, make one, put it in the Secret `shelly-manager-encryption` and keep a copy of
+   it outside the cluster: [Install](kubernetes.md#install), step 3.
 3. Stop the server (step 1 of [Go back](#go-back)), and every other server and command that uses this database.
 4. Do the two upgrade steps above.
-5. Look in the log for `Stored passwords are now encrypted with key`. With the log level `warn` or `error` the line
-   does not appear: then the sign is that the Devices page does not say "Passwords are stored readable".
+5. Look in the logs for `Stored passwords are now encrypted with key`.
 
    ```sh
-   kubectl -n shelly-manager logs deployment/shelly-manager
+   kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix
    ```
 
-To replace the key later, see [Replace the encryption key](kubernetes-upgrade-and-recovery.md#replace-the-encryption-key):
-stop the server as in step 3, and start it with `kubectl apply -k mine`.
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page: it shows your
+   devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
+   loaded".
+
+To replace the key later, see [Replace the encryption key](kubernetes-upgrade-and-recovery.md#replace-the-encryption-key),
+with these differences:
+
+- Stop the server as in step 3 above, and start it with `kubectl apply -k mine`.
+- With more than one pod, set `count: 1` in `mine/kustomization.yaml` first, and your count again at the end.
+- To restart the server after you took the old key out, run
+  `kubectl -n shelly-manager rollout restart deployment/shelly-manager`.
 
 ## Go back
 

@@ -36,11 +36,14 @@ takes them, for an address of that release only.
 | change a setting | `apply -k` replaces the pods, and they read the new file |
 | restart after a changed Secret | the old key stops working |
 | stop, and start with apply | `apply -k` starts a server that was scaled to 0 |
-| upgrade | the newer files upgrade the database and encrypt the stored passwords; with PostgreSQL the servers stop first |
+| upgrade | the newer files upgrade the database and the server logs that it encrypted what is stored; with PostgreSQL the servers stop first |
 | go back to the older files, restore first | after the restore the older files run on the earlier data, and the newer files work again |
 | a wrong setting (`sqlite`) | no server, the page's log command says why, and the corrected file brings it back |
 | go back from a backup | the restore of the page and the older files bring the earlier data back |
 | remove and install again | `delete -k mine` keeps the volume and the Secret; `delete -k mine/storage` removes the claim |
+
+With SQLite both ways back move the upgraded database aside inside the restore Job first, so the backup stays as it
+is. This run also gives the Secret of the key an empty `encryption-key-old`, which counts as none.
 
 A route, an agent and MySQL are checked by rendering only (`internal/deploytest`).
 
@@ -127,7 +130,7 @@ With every database:
 | change a parameter | new settings file, new pods; the pods read the new file |
 | restart after a changed Secret | the old key stops working; Flux does not undo the restart |
 | stop and start | no pod while stopped; the data is there afterwards |
-| interrupted upgrade | a server killed while it waits to upgrade is replaced and finishes |
+| interrupted upgrade | a server killed while it waits to upgrade is replaced, finishes, and logs that it encrypted what is stored |
 | go back | the guide's restore commands and the older version bring the earlier data back |
 | remove and install again | the data stays, and the new installation reads it |
 
@@ -137,7 +140,11 @@ With `sqlite` also:
 | --- | --- |
 | refused parameter | the ResourceSet says why; no pod changes |
 | refused upgrade | a release that refuses the parameters changes nothing |
+| restore with the Job as shipped | `restore-job.yaml` with only the file name set, on the upgraded database: the earlier records are back, and the server that starts has nothing left to encrypt |
 | the Wi-Fi agent's pod | on this tree's server again, on nodes without a Wi-Fi card: it is `Pending` while no node fits, and the installation reads ready; with the selector corrected a new pod runs, says that the card cannot be used and waits for approval; `agent.enabled: false` removes it, and the server's pods stay. Then with `adminAuth: none` and `agentPort.enabled` the agent registers on port 8081 and port 8080 lists it as `pending`; port 8080 refuses the agent's health request with `403`, and port 8081 answers it and has neither the web page nor the agent list |
+
+In the proof "go back", the restore Job of SQLite first moves the upgraded database aside: this is the one change
+to its command.
 
 With `postgres`, `cnpg` and `mysql` also:
 

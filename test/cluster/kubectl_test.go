@@ -118,7 +118,7 @@ func TestGuideSectionsShowTheirCommands(t *testing.T) {
 			blocks: []string{applyMine + and, rolloutStatus},
 			inline: []string{serverLog, restartServer, applyMine},
 		},
-		"Upgrade": {blocks: []string{applyMine + and, rolloutStatus, serverLog}, inline: []string{applyMine}},
+		"Upgrade": {blocks: []string{applyMine + and, rolloutStatus, allLogs}, inline: []string{applyMine, restartServer}},
 		"Go back": {
 			blocks: []string{listServers, podLog, stopServer + and, listServers},
 			inline: []string{applyMine, listEvents, applyMine},

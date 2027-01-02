@@ -28,8 +28,9 @@ func secretKey(name, secret, key string) map[string]any {
 }
 
 // The Compose file for working on the code is not managed: the key is a choice there, and it reaches the
-// server when somebody names one.
+// server when somebody names one, as does the old key that a replacement needs.
 func TestDockerDevelopmentComposeTakesAKey(t *testing.T) {
-	assert.Contains(t, repoFile(t, "deploy/docker-compose/docker-compose.yml"),
-		"- SHELLY_SECURITY_ENCRYPTION_KEY=${ENCRYPTION_KEY:-}\n")
+	compose := repoFile(t, "deploy/docker-compose/docker-compose.yml")
+	assert.Contains(t, compose, "- SHELLY_SECURITY_ENCRYPTION_KEY=${ENCRYPTION_KEY:-}\n")
+	assert.Contains(t, compose, "- SHELLY_SECURITY_ENCRYPTION_KEY_OLD=${ENCRYPTION_KEY_OLD:-}\n")
 }

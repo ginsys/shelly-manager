@@ -40,6 +40,7 @@ services:
       - SHELLY_SECURITY_AGENT_API_KEY=${AGENT_API_KEY:-}
       # Encrypts the stored passwords. A choice here: this file does not run a managed installation.
       - SHELLY_SECURITY_ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
+      - SHELLY_SECURITY_ENCRYPTION_KEY_OLD=${ENCRYPTION_KEY_OLD:-}
       - SHELLY_EXPORT_OUTPUT_DIRECTORY=${EXPORT_OUTPUT_DIR:-/data/exports}
       # SMTP password (prefer the _FILE form, mounted from Docker secrets)
       # - SHELLY_NOTIFICATIONS_EMAIL_SMTP_PASSWORD=${SMTP_PASSWORD:-}

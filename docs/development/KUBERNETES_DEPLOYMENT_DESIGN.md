@@ -207,6 +207,7 @@ spec:
     hostname: shelly.example.org
     replicas: 2
     adminKeySecret: shelly-manager-keys
+    encryptionKeySecret: shelly-manager-encryption
     internalTLSSecret: shelly-manager-tls
     internalTLSCAConfigMap: shelly-manager-ca
     database:
@@ -219,7 +220,8 @@ spec:
       gateway: {name: internal, namespace: gateway, sectionName: https}
 ```
 
-The smallest installation is SQLite with one pod: `adminKeySecret` and `discovery.networks`, and nothing else.
+The smallest installation is SQLite with one pod: `adminKeySecret`, `encryptionKeySecret` and
+`discovery.networks`, and nothing else.
 
 **Who writes the parameters is an administrator of this installation.** That person can choose another image, and an
 image can read the Secrets of the pod. So give nobody else write access to this file, and use the namespace for nothing

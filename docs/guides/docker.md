@@ -273,6 +273,10 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
 
 **An upgrade of the database cannot be undone, so back up first.** Read the notes of the release.
 
+**Coming from v0.7.0-beta.10 or older?** Do [that section](#from-v070-beta10-or-older) instead of these steps.
+From v0.7.0-beta.1 or older, do [this one](#from-v070-beta1-or-older): the folder you make there has the
+encryption key.
+
 1. [Back up](#back-up).
 2. Download the Compose file of the new version, as in [Make the folder](#make-the-folder) step 2.
 3. Set `TAG` in `.env` to the new version, and look at what Compose would run. It must name that version: a
@@ -291,12 +295,15 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
 
 `curl http://localhost:8080/api/v1/version` shows the version that runs.
 
-### If you have no encryption key yet
+### From v0.7.0-beta.10 or older
 
-The server does not start without one. Upgrade like this:
+The server does not start without an encryption key, and every older server must be stopped before the new one
+starts. Upgrade like this:
 
-1. [Back up](#back-up). Keep that backup: it is your way back.
-2. Make a key with `openssl rand -base64 32`. Keep a copy of it somewhere else. Add it to `.env`:
+1. [Back up](#back-up), with PostgreSQL or MySQL with the database's own tools. The backup holds your stored
+   passwords readable: keep it where nobody else can read it.
+2. If you have no encryption key, make one with `openssl rand -base64 32`. Keep a copy of it somewhere else. Add
+   it to `.env`:
 
    ```text
    SHELLY_SECURITY_ENCRYPTION_KEY=<the key>
@@ -309,12 +316,15 @@ The server does not start without one. Upgrade like this:
    ```
 
 4. Do steps 2 to 4 of [Upgrade](#upgrade). They start the new server.
-5. Look in the log for `Stored passwords are now encrypted with key`. With the log level `warn` or `error` the line
-   does not appear: then the sign is that the Devices page does not say "Passwords are stored readable".
+5. Look in the log for `Stored passwords are now encrypted with key`.
 
    ```sh
    docker compose logs shelly-manager
    ```
+
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page: it shows your
+   devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
+   loaded".
 
 ### From v0.7.0-beta.1 or older
 

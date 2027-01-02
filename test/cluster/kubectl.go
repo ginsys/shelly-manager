@@ -32,7 +32,9 @@ const (
 	listServers   = "kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager"
 	removeMine    = "kubectl delete -k mine"
 	removeStorage = "kubectl delete -k mine/storage"
-	// Shown to the reader; the run has no pod to name, no rollout that stays stuck, and forwards a port of its own.
+	// Shown to the reader; the run has no pod to name, no rollout that stays stuck, reads each pod's log by itself
+	// and forwards a port of its own.
+	allLogs     = "kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix"
 	podLog      = "kubectl -n shelly-manager logs <pod>"
 	listEvents  = "kubectl -n shelly-manager get events"
 	forwardPort = "kubectl -n shelly-manager port-forward service/shelly-manager 8080"
@@ -506,7 +508,7 @@ func (r *direct) wrongSetting(ctx context.Context) (string, error) {
 func (r *direct) restore(ctx context.Context) (string, error) {
 	switch d := r.s.db.(type) {
 	case *sqlite:
-		return "restored " + d.copied + " with restore-job.yaml", d.restore(ctx, filepath.Join(r.dir, "release"), d.copied)
+		return "restored " + d.copied + " with restore-job.yaml", d.restore(ctx, filepath.Join(r.dir, "release"), d.copied, true)
 	case *postgres:
 		return d.restore(ctx)
 	}

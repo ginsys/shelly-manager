@@ -47,6 +47,8 @@ into a new cluster, which you then connect as an `external` one.
 
 ## Upgrade
 
+**Coming from v0.7.0-beta.10 or older?** Do [that section](#from-v070-beta10-or-older) instead of these steps.
+
 Upgrade one release at a time. Back up, then get the package of the new version and apply its prerequisites, every
 time and before you change the tag:
 
@@ -81,13 +83,14 @@ These checks do not cover the agent: with one in the cluster, [check the agent](
 
 If the upgrade fails, the ResourceSet shows the fault. See [Go back](#go-back).
 
-### If you have no encryption key yet
+### From v0.7.0-beta.10 or older
 
-The server does not start without one. Do not upgrade as above, but so:
+The server does not start without an encryption key, and every older server must be stopped before the new one
+starts. Do not upgrade as above, but so:
 
-1. [Back up](#back-up). Keep that backup: it is your way back.
-2. Make the key and put it in a Secret. Keep a copy of the key outside the cluster, as
-   [Install](kubernetes.md#install) step 3 shows.
+1. [Back up](#back-up). The backup holds your stored passwords readable: keep it where nobody else can read it.
+2. If you have no encryption key, make one and put it in a Secret. Keep a copy of the key outside the cluster,
+   as [Install](kubernetes.md#install) step 3 shows.
 
    ```sh
    openssl rand -base64 32 | tr -d '\n' |
@@ -96,25 +99,41 @@ The server does not start without one. Do not upgrade as above, but so:
 
 3. Set `stopped: true`, and wait until no server pod is left. Stop every other server and command that uses this
    database too.
-4. Apply the prerequisites of the new version. Then, in one change, set the new tag and add
+4. Apply the prerequisites of the new version, as [Upgrade](#upgrade) shows. Then, in one change, set the new
+   tag (`images.server` and `images.agent` too, if you set them) and add
    `encryptionKeySecret: shelly-manager-encryption`. Wait until the ResourceSet is ready and the Deployment names
    the new version.
-5. Set `stopped: false`.
-6. Look in the log for `Stored passwords are now encrypted with key`. With the log level `warn` or `error` the line
-   does not appear: then the sign is that the Devices page does not say "Passwords are stored readable".
+5. Set `stopped: false`, and wait until every server pod is ready:
 
    ```sh
-   kubectl -n shelly-manager logs deployment/shelly-manager
+   kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager
    ```
+
+6. Look in the logs for `Stored passwords are now encrypted with key`.
+
+   ```sh
+   kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix
+   ```
+
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page: it shows your
+   devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
+   loaded".
 
 ## Replace the encryption key
 
 Stop every server first: a changed Secret restarts no pod, and a running server keeps the old key.
 
+Where your Secret has another name (`encryptionKeySecret`), write that name in these commands.
+
 1. Set `stopped: true`, and wait until no server pod is left.
 2. Make the new key with `openssl rand -base64 32`, and keep a copy. Keep the old key too, as long as you keep
-   backups that were made with it. Write both in a file `keys.yaml`, the present key as the old one. Where the
-   present key is lost, write `lost:<id>` as the old one, with the id that the server's log names.
+   backups that were made with it. Make the file `keys.yaml`, readable by you alone:
+
+   ```sh
+   install -m 600 /dev/null keys.yaml
+   ```
+
+   Write both keys in it, the present key as the old one.
 
    ```yaml
    stringData:
@@ -139,6 +158,14 @@ Stop every server first: a changed Secret restarts no pod, and a running server 
    kubectl -n shelly-manager patch secret shelly-manager-encryption --type=json \
      -p '[{"op":"remove","path":"/data/encryption-key-old"}]'
    ```
+
+   Then restart the server as under [Changed Secret](#changed-secret), so that no pod holds the old key.
+
+**If the present key is lost,** you need its id. In step 2, write only the new key in `keys.yaml`, without the
+`encryption-key-old` line, and start one server as in step 3. It refuses to start, and its log names the id of
+the lost key. Set `stopped: true` again. The next start removes what only the lost key opens: the stored
+passwords and other secrets. Set-up tasks that are not finished fail, and stored export files made with that key
+stay closed. To go on, patch the Secret again, now with `encryption-key-old: "lost:<id>"`, and do steps 3 to 5.
 
 ## Stop, change, start
 
@@ -188,6 +215,10 @@ The rest of this section restores with the server stopped. Restore that way only
 
 A restore does not check which version made the backup. A server that is too old for the restored database does
 not start and says so: set the newer tag again.
+
+A PostgreSQL or MySQL dump holds the passwords encrypted with the key of its time. Where you have replaced the
+key since, put that older key in the Secret as `encryption-key-old` before the server starts, as in
+[Replace the encryption key](#replace-the-encryption-key).
 
 **Stop the Wi-Fi agent too, in the cluster or outside it.** `stopped` does not stop it. A restored database holds
 again the tasks that waited when you made the backup, with their Wi-Fi passwords, and an agent runs them as soon
