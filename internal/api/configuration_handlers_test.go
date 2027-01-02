@@ -204,6 +204,11 @@ sync: {export_base_dir: /srv/exports}
 			"security.cors.allowed_origins": replaced("not set"),
 			"export.output_directory":       fromFile("not used: sync.export_base_dir is set"),
 		}},
+		"a log word that the logger does not know": {`
+logging: {level: verbose}
+`, map[string]settingRow{
+			"logging.level": fromFile("info"),
+		}},
 		"an empty path": {`
 database: {path: ""}
 `, map[string]settingRow{

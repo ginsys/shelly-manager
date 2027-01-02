@@ -7,12 +7,12 @@
       <section v-for="card in cards" :key="card.title" class="card">
         <h2>{{ card.title }}</h2>
         <div v-for="setting in card.settings" :key="setting.name" :data-testid="`page-setting-${setting.name}`">
-          <form v-if="editing === setting.name" @submit.prevent="save(setting.name)">
+          <form v-if="editing === setting.name && !fixed(setting)" @submit.prevent="save(setting.name)">
             <label :for="`set-${setting.name}`">{{ labels[setting.name] }}</label>
-            <select v-if="setting.name === 'logging.level'" :id="`set-${setting.name}`" v-model="typed">
+            <select v-if="setting.name === 'logging.level'" :id="`set-${setting.name}`" v-model="typed" :disabled="saving">
               <option v-for="level in ['debug', 'info', 'warn', 'error']" :key="level">{{ level }}</option>
             </select>
-            <input v-else :id="`set-${setting.name}`" v-model="typed" type="text" spellcheck="false" />
+            <input v-else :id="`set-${setting.name}`" v-model="typed" :disabled="saving" type="text" spellcheck="false" />
             <button type="submit" data-testid="save" :disabled="saving">Save</button>
             <button type="button" data-testid="cancel" :disabled="saving" @click="editing = ''">Cancel</button>
           </form>
@@ -68,7 +68,7 @@ const cards = computed(() => {
   const all = answer.value?.settings ?? []
   // The server takes over a level that another server saved with its look for joined devices.
   const others = answer.value?.several_servers
-    ? ' Another server of this database uses a new level within a few seconds.'
+    ? ' Another server of this database takes a new level over within a few seconds, unless its configuration fixes one.'
     : ''
   return [
     {
@@ -78,7 +78,7 @@ const cards = computed(() => {
     },
     {
       title: 'Log',
-      note: `With warn or error, the lines that the guides tell you to look for do not appear.${others}`,
+      note: `With warn or error, the lines that the guides tell you to look for appear only while the server starts.${others}`,
       settings: all.filter(s => s.name === 'logging.level'),
     },
   ]
@@ -126,11 +126,14 @@ async function send(name: string, change: () => Promise<PageSettings>) {
   } catch (e: any) {
     saveError.value = `${e?.refused ? 'Not saved' : 'Saving was not confirmed'}: ${e?.message || 'unknown error'}`
     failed.value = name
-    // The change may have reached the server, with only the answer lost. What was typed stays.
+    // The change may have reached the server, with only the answer lost. What was typed stays, so say what
+    // counts now.
     try {
       answer.value = await getPageSettings()
+      const now = answer.value.settings.find(s => s.name === name)
+      if (!e?.refused && now) saveError.value += `. The server uses ${shown(now)} now.`
     } catch {
-      // The refusal above stands; the next change reads again.
+      if (!e?.refused) saveError.value += '. The value in use could not be read.'
     }
   } finally {
     saving.value = false

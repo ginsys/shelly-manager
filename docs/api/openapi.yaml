@@ -1090,11 +1090,11 @@ components:
                         description: Several networks are separated by a comma and a space.
                       origin:
                         type: string
-                        enum: [default, file, variable, secret_file, set_on_page]
+                        enum: [default, file, variable, set_on_page]
                         description: The value can be changed where this is default or set_on_page.
                       variable:
                         type: string
-                        description: The environment variable that fixes the setting, or its _FILE form.
+                        description: The environment variable that fixes the setting.
                       page_value_unused:
                         type: boolean
                         description: A value is stored and the configuration fixes the setting. Absent otherwise.
@@ -1793,7 +1793,8 @@ paths:
       description: >-
         Each setting the server uses, with where its value came from at the start. Where the server puts its
         own value in place of what is set, the value is that one and its origin "default". The connection
-        limits and the log words are the ones given to the database and the log. A secret is only
+        limits and the database's log word are the ones given to the database; the log level is the one the log
+        uses. A secret is only
         "set" or "not set". Of a database connection text only the host, port and database name are
         sent (for SQLite a plain path or ":memory:", any other text is "set, not shown"), and of a router
         address only the scheme, host and port. The settings only the Wi-Fi agent reads are left out. It
@@ -1881,7 +1882,9 @@ paths:
     put:
       tags: [Admin]
       summary: Set one setting
-      description: Stores the value in the database. It stays after a restart and every server of the database uses it.
+      description: >-
+        Stores the value in the database. It stays after a restart, and every server of the database whose
+        configuration does not fix the setting uses it.
       operationId: setPageSetting
       security:
         - BearerAuth: []

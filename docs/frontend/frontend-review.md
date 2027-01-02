@@ -213,8 +213,8 @@ page imports still counts. The Playwright spec is what proves the links are rend
 
 - **Three settings are changed on the Admin page** (ginsys/shelly-manager#1201, `components/PageSettingsCard.vue`):
   the networks to search, the time a search waits and the log level, in the cards Search for devices and Log. One
-  that the configuration fixes shows a lock and no button. The card reads and writes `/api/v1/admin/settings`, and
-  the Configuration card below reads again after a change.
+  that the configuration fixes shows a lock and no button. The card reads `/api/v1/admin/settings` and writes
+  `/api/v1/admin/settings/{name}`, and the Configuration card below reads again after a change.
 
 - **Rolling the desired configuration back** (ginsys/shelly-manager#775). The "What was set here"
   card on the History tab of the device page (`components/config/DesiredRollbackCard.vue`) lists the versions that
