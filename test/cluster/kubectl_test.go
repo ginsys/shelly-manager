@@ -148,6 +148,18 @@ func TestGuideSectionsShowTheirCommands(t *testing.T) {
 	}
 }
 
+// The cluster run goes back with this command in the Job; the page a person follows shows the same one.
+func TestGoBackPageShowsTheJobTheClusterRunUses(t *testing.T) {
+	page, err := os.ReadFile("../../docs/guides/kubernetes-upgrade-and-recovery.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSuffix(asideCommand("BACKUP-FILE-NAME", "/data/upgraded"), "\n          env:")
+	if !strings.Contains(string(page), "```yaml\n          "+want+"\n```") {
+		t.Errorf("the page does not show the command the cluster run uses:\n%s", want)
+	}
+}
+
 // The cluster run types these; a page that no longer shows one fails here, without a cluster.
 func TestGuideShowsTheCommandsOfTheKubectlRoute(t *testing.T) {
 	content, err := os.ReadFile("../../" + kubectlGuide)
