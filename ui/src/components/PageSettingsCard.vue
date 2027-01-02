@@ -78,7 +78,7 @@ const cards = computed(() => {
     },
     {
       title: 'Log',
-      note: `With warn or error, the lines that the guides tell you to look for appear only while the server starts.${others}`,
+      note: `With warn or error, the log leaves out information lines, also many that the guides tell you to look for.${others}`,
       settings: all.filter(s => s.name === 'logging.level'),
     },
   ]

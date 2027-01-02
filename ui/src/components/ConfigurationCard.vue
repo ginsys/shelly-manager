@@ -2,9 +2,9 @@
   <section class="configuration" data-testid="configuration-card">
     <h2>Configuration</h2>
     <p class="note">
-      How this server is set up. Read only. The networks, the search time and the log level can be changed above where
-      no configuration fixes them; change any other setting where it comes from, then restart the server. Settings that
-      only the Wi-Fi agent uses are not shown here.
+      How this server is set up. Read only. Change a setting where it comes from, then restart the server. The networks,
+      the search time and the log level can also be changed above, without a restart, where no configuration fixes them.
+      Settings that only the Wi-Fi agent uses are not shown here.
     </p>
     <p v-if="error" class="err" data-testid="configuration-error">The configuration could not be read: {{ error }}</p>
     <template v-if="configuration">

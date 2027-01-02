@@ -47,7 +47,9 @@ async function pageSettings(request: Promise<{ data: APIResponse<PageSettings> }
   } catch (e: any) {
     const reason = await errorEnvelopeMessage(e?.response?.data)
     // A 4xx is a refusal: nothing was stored. After anything else the change may have arrived.
-    const refused = e?.response?.status >= 400 && e.response.status < 500
+    // A 408 is a timeout, which can come after the change was stored.
+    const status = e?.response?.status
+    const refused = status >= 400 && status < 500 && status !== 408
     throw reason || refused ? Object.assign(new Error(reason || e.message), { refused }) : e
   }
   if (!res.data.success || !res.data.data) {
