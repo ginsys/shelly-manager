@@ -492,8 +492,8 @@ starts. Do not upgrade as above, but so:
    kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again half
-   a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   Where the line is not there (log level `warn` or `error`, or an earlier start did the work), reload the Devices
+   page, and look again half a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
    enter again could not be loaded". By then the page has its answer or has given up.
 
 To replace the key later, see [Replace the encryption key](kubernetes-upgrade-and-recovery.md#replace-the-encryption-key),
