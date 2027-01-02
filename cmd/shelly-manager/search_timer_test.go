@@ -23,16 +23,16 @@ func TestStartJoinsTakesTheLogLevelOverWithEachLook(t *testing.T) {
 	interval := joinLook
 	joinLook = time.Millisecond
 	t.Cleanup(func() { joinLook = interval })
-	var applied atomic.Int32
-	stop := startJoins(&levelFake{applied: &applied})
-	require.Eventually(t, func() bool { return applied.Load() > 1 }, 10*time.Second, time.Millisecond)
+	var applied, looked atomic.Int32
+	stop := startJoins(&levelFake{applied: &applied, looked: &looked})
+	require.Eventually(t, func() bool { return applied.Load() > 1 && looked.Load() > 1 }, 10*time.Second, time.Millisecond)
 	stop()
 }
 
-type levelFake struct{ applied *atomic.Int32 }
+type levelFake struct{ applied, looked *atomic.Int32 }
 
 func (*levelFake) SettleSessions()  {}
-func (*levelFake) LookForJoined()   {}
+func (f *levelFake) LookForJoined() { f.looked.Add(1) }
 func (f *levelFake) ApplyLogLevel() { f.applied.Add(1) }
 
 // The sessions are settled once before the server goes on to listen (ginsys/shelly-manager#1122).

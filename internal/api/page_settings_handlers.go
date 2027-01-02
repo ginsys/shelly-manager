@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gorilla/mux"
@@ -56,7 +57,7 @@ func (h *Handler) SetPageSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&in); err != nil || in.Value == nil {
+	if decoder.Decode(&in) != nil || in.Value == nil || !errors.Is(decoder.Decode(new(json.RawMessage)), io.EOF) {
 		h.responseWriter().WriteValidationError(w, r, `Invalid JSON request body: {"value": "..."} is needed`)
 		return
 	}

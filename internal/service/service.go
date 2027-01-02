@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -109,8 +108,10 @@ type ShellyService struct {
 	logger    *logging.Logger
 	ctx       context.Context
 	cancel    context.CancelFunc
-	// levelUnread says that the last read of the log level set on the Admin page failed.
-	levelUnread atomic.Bool
+	// levelLock keeps one read of the log level and its use together, so that an older read is never
+	// used after a newer one. levelUnread says that the last read failed.
+	levelLock   sync.Mutex
+	levelUnread bool
 
 	// Client cache for device connections
 	clientMu sync.RWMutex
