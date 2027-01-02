@@ -49,6 +49,7 @@ const press = async (card: Card, name: string, id: string) => {
 describe('PageSettingsCard', () => {
   it('shows a default with Change only', async () => {
     const card = await open()
+    expect(card.findAll('h2').map(h => h.text())).toEqual(['Search for devices', 'Log'])
     expect(text(card, 'discovery.networks', 'value')).toBe('192.0.2.0/24')
     expect(text(card, 'discovery.timeout', 'value')).toBe('5 seconds')
     expect(text(card, 'logging.level', 'from')).toBe('Default')
@@ -73,7 +74,7 @@ describe('PageSettingsCard', () => {
   it('says none for an empty list and names other servers only where more can run', async () => {
     expect(text(await open(answer({ value: '' })), 'discovery.networks', 'value')).toBe('none')
     expect((await open()).text()).not.toContain('Another server')
-    expect((await open(answer({}, {}, true))).text()).toContain('uses a new level within a few seconds')
+    expect((await open(answer({}, {}, true))).text()).toContain('takes a new level over within a few seconds')
   })
 
   it('saves what is typed, says so to the page and offers the way back', async () => {
@@ -106,13 +107,40 @@ describe('PageSettingsCard', () => {
     expect(has(card, 'discovery.networks', 'change')).toBe(true)
   })
 
-  it('says not confirmed where no answer refused the change', async () => {
+  it('says not confirmed where no answer refused the change, and what counts now', async () => {
     const card = await open()
     await press(card, 'logging.level', 'change')
     write.mockRejectedValue(new Error('Network Error'))
+    read.mockResolvedValue(answer({}, { value: 'debug', origin: 'set_on_page' }))
     await card.find('form').trigger('submit')
     await flushPromises()
-    expect(text(card, 'logging.level', 'save-error')).toBe('Saving was not confirmed: Network Error')
+    expect(text(card, 'logging.level', 'save-error')).toBe(
+      'Saving was not confirmed: Network Error. The server uses debug now.')
+    read.mockRejectedValue(new Error('down'))
+    await card.find('form').trigger('submit')
+    await flushPromises()
+    expect(text(card, 'logging.level', 'save-error')).toBe(
+      'Saving was not confirmed: Network Error. The value in use could not be read.')
+  })
+
+  it('takes the editor away where the setting is fixed by now', async () => {
+    const card = await open()
+    await press(card, 'logging.level', 'change')
+    write.mockRejectedValue(Object.assign(new Error('fixed'), { refused: true }))
+    read.mockResolvedValue(answer({}, { origin: 'file' }))
+    await card.find('form').trigger('submit')
+    await flushPromises()
+    expect(card.find('form').exists()).toBe(false)
+    expect(text(card, 'logging.level', 'from')).toBe('🔒 Fixed by the settings file')
+    expect(text(card, 'logging.level', 'save-error')).toBe('Not saved: fixed')
+  })
+
+  it('takes no typing while it saves', async () => {
+    const card = await open()
+    await press(card, 'discovery.timeout', 'change')
+    write.mockReturnValue(new Promise(() => {}))
+    await card.find('form').trigger('submit')
+    expect(card.find('input').attributes('disabled')).toBeDefined()
   })
 
   it('offers the four levels', async () => {

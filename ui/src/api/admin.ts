@@ -38,7 +38,8 @@ export interface PageSettings {
   several_servers: boolean
 }
 
-// A refused change is a 4xx, which axios rejects: the server's own sentence is in the envelope.
+// A refused change is a 4xx, which axios rejects: the server's own sentence is in the envelope. A proxy in
+// front of the server can refuse too, with no envelope.
 async function pageSettings(request: Promise<{ data: APIResponse<PageSettings> }>): Promise<PageSettings> {
   let res
   try {
@@ -46,7 +47,8 @@ async function pageSettings(request: Promise<{ data: APIResponse<PageSettings> }
   } catch (e: any) {
     const reason = await errorEnvelopeMessage(e?.response?.data)
     // A 4xx is a refusal: nothing was stored. After anything else the change may have arrived.
-    throw reason ? Object.assign(new Error(reason), { refused: e.response.status < 500 }) : e
+    const refused = e?.response?.status >= 400 && e.response.status < 500
+    throw reason || refused ? Object.assign(new Error(reason || e.message), { refused }) : e
   }
   if (!res.data.success || !res.data.data) {
     throw new Error(res.data.error?.message || 'No settings')

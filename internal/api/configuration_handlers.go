@@ -12,6 +12,7 @@ import (
 
 	"github.com/ginsys/shelly-manager/internal/api/middleware"
 	"github.com/ginsys/shelly-manager/internal/config"
+	"github.com/ginsys/shelly-manager/internal/logging"
 	"github.com/ginsys/shelly-manager/internal/security"
 	"github.com/ginsys/shelly-manager/internal/service"
 	"github.com/ginsys/shelly-manager/internal/sync"
@@ -94,6 +95,9 @@ func (h *Handler) SetConfiguration(cfg *config.Config) {
 					origin = config.Origin{Kind: config.FromDefault}
 				}
 				value = shownValue(cfg, name, used)
+				if name == "logging.level" { // a word that the logger does not know counts as info there
+					value = logging.LevelName(value)
+				}
 			} else if reflect.ValueOf(cfg.Value(name)).Len() > 0 { // a text or the database options
 				value = "set"
 			}
@@ -141,7 +145,7 @@ func (h *Handler) GetConfiguration(w http.ResponseWriter, r *http.Request) {
 }
 
 // usedValue is what the server takes for a setting. It differs from the configured value where the server puts
-// its own there for nothing or a zero. What the connection pool or the logger then make of a value is theirs.
+// its own there for nothing or a zero. What the connection pool then makes of a value is its own.
 func usedValue(cfg *config.Config, name string) any {
 	database := cfg.GetDatabaseConfig()
 	defaults := middleware.DefaultSecurityConfig()

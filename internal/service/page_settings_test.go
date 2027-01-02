@@ -206,12 +206,12 @@ func TestPageSettings_TheReadOfTheLogLevelEnds(t *testing.T) {
 	levelReadLimit = 10 * time.Millisecond
 	t.Cleanup(func() { levelReadLimit = limit })
 	path := filepath.Join(t.TempDir(), "server.log")
-	logger, err := logging.New(logging.Config{Level: "info", Format: "json", Output: path})
+	logger, err := logging.New(logging.Config{Level: "debug", Format: "json", Output: path})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = logger.Close() })
 	db := createTestDB(t)
 	server := NewServiceWithLogger(db, pageConfig(), logger)
-	require.NoError(t, database.SavePageSetting(db.GetDB(), SettingLogLevel, "debug"))
+	require.NoError(t, database.SavePageSetting(db.GetDB(), SettingLogLevel, "error"))
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	require.NoError(t, db.GetDB().Callback().Query().Before("gorm:query").Register("no answer", func(tx *gorm.DB) {
@@ -227,11 +227,11 @@ func TestPageSettings_TheReadOfTheLogLevelEnds(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the read of the log level does not end")
 	}
-	logger.Debug("not taken over")
+	logger.Debug("the level stays")
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Contains(t, string(content), "Could not read the log level")
-	assert.NotContains(t, string(content), "not taken over")
+	assert.Contains(t, string(content), "the level stays")
 }
 
 // A setting that says nothing about the log does not wait for a look at the log level.

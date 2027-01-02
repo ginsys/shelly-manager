@@ -59,7 +59,7 @@ import ConfigurationCard from '../components/ConfigurationCard.vue'
 import PageSettingsCard from '../components/PageSettingsCard.vue'
 import WifiAgentsCard from '../components/provisioning/WifiAgentsCard.vue'
 
-// The configuration card reads again after a change: it shows the new key or value.
+// The configuration card reads again after a change: it shows the new value, or that the key was changed.
 const changes = ref(0)
 const newKey = ref('')
 const repeatKey = ref('')

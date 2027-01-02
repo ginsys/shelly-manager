@@ -13,4 +13,11 @@ describe('setPageSetting', () => {
     vi.mocked(api.put).mockRejectedValueOnce(failed(status))
     await expect(setPageSetting('logging.level', 'debug')).rejects.toMatchObject({ message: 'no', refused })
   })
+
+  it('takes a refusal of a proxy, which has no envelope, as one', async () => {
+    const answered = { message: 'Request failed with status code 413', response: { status: 413, data: 'too large' } }
+    vi.mocked(api.put).mockRejectedValueOnce(answered)
+    await expect(setPageSetting('logging.level', 'debug'))
+      .rejects.toMatchObject({ message: answered.message, refused: true })
+  })
 })
