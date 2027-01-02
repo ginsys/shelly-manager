@@ -555,6 +555,21 @@ func (s *installation) stop(ctx context.Context) error {
 	})
 }
 
+// applyStopped applies the tag to a stopped installation and waits until the Deployment names its image: the
+// tag and the start reach the cluster as two moves.
+func (s *installation) applyStopped(ctx context.Context) error {
+	if err := s.applyObjects(ctx); err != nil {
+		return err
+	}
+	return waitFor(ctx, 8*time.Minute, "the Deployment names the image of "+s.tag, func(ctx context.Context) error {
+		got, err := s.running(ctx, s.tag)
+		if err == nil && got.want != 0 {
+			err = fmt.Errorf("%d pods wanted", got.want)
+		}
+		return err
+	})
+}
+
 func (s *installation) start(ctx context.Context) error {
 	// As the guide says: false, not the parameter taken away.
 	s.parameters["stopped"] = false
@@ -680,9 +695,23 @@ func (s *installation) interruptedUpgrade(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// With a shared database the older server stops first, as in "Stop, change, start" of the guide: a rolling
+	// update would leave it running, and the newer server waits for it. SQLite's pod is replaced, not rolled.
+	_, alone := s.db.(*sqlite)
+	if !alone {
+		if err = s.stop(ctx); err != nil {
+			return "", err
+		}
+	}
 	s.tag = next
 	if err = s.prerequisites(ctx); err != nil {
 		return "", err
+	}
+	if !alone {
+		if err = s.applyStopped(ctx); err != nil {
+			return "", err
+		}
+		s.parameters["stopped"] = false
 	}
 	if err = s.applyObjects(ctx); err != nil {
 		return "", err
@@ -695,9 +724,12 @@ func (s *installation) interruptedUpgrade(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The old settings file stays as long as the new pods are not healthy.
-	if _, err = s.k.ns(ctx, "get", "configmap", before.settings); err != nil {
-		return "", fmt.Errorf("the old settings file went before the new server was healthy: %w", err)
+	// The old settings file stays as long as the new pods are not healthy. A stopped installation counts as
+	// healthy, so after a stop the file is gone already.
+	if alone {
+		if _, err = s.k.ns(ctx, "get", "configmap", before.settings); err != nil {
+			return "", fmt.Errorf("the old settings file went before the new server was healthy: %w", err)
+		}
 	}
 	// A server that said it waits and then ended by itself was not killed while it waited.
 	var waits pod
@@ -758,17 +790,7 @@ func (s *installation) goBack(ctx context.Context) (string, error) {
 	}
 	// The older tag first, still stopped: the newer server must not upgrade the restored database again.
 	s.tag = previous
-	if err = s.applyObjects(ctx); err != nil {
-		return "", err
-	}
-	err = waitFor(ctx, 8*time.Minute, "the Deployment names the older image", func(ctx context.Context) error {
-		got, runErr := s.running(ctx, s.tag)
-		if runErr == nil && got.want != 0 {
-			runErr = fmt.Errorf("%d pods wanted", got.want)
-		}
-		return runErr
-	})
-	if err != nil {
+	if err = s.applyStopped(ctx); err != nil {
 		return "", err
 	}
 	if err = s.start(ctx); err != nil {

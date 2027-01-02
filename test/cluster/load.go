@@ -181,35 +181,26 @@ func (s *installation) underLoad(ctx context.Context, change func(context.Contex
 	return note + "; " + result, nil
 }
 
-// upgrade follows "Upgrade" of docs/guides/kubernetes-upgrade-and-recovery.md.
+// upgrade follows "Stop, change, start" of docs/guides/kubernetes-upgrade-and-recovery.md: the newer server
+// waits while an older one runs.
 func (s *installation) upgrade(ctx context.Context) (string, error) {
+	if err := s.backup(ctx); err != nil {
+		return "", err
+	}
+	if err := s.stop(ctx); err != nil {
+		return "", err
+	}
 	s.tag = next
 	if err := s.prerequisites(ctx); err != nil {
 		return "", err
 	}
-	if err := s.applyObjects(ctx); err != nil {
+	if err := s.applyStopped(ctx); err != nil {
 		return "", err
 	}
-	got, err := s.waitRunning(ctx, s.tag)
-	if err != nil {
+	if err := s.start(ctx); err != nil {
 		return "", err
 	}
-	// With fewer pods asked for, the ones that are ending would make up the number below.
-	if got.want != s.replicas() {
-		return "", fmt.Errorf("%d pods wanted after the upgrade, not %d", got.want, s.replicas())
-	}
-	if _, err = s.k.ns(ctx, "rollout", "status", "deployment/shelly-manager", "--timeout=5m"); err != nil {
-		return "", err
-	}
-	// The old pods serve until they end.
-	err = waitFor(ctx, 8*time.Minute, "the old pods are gone", func(ctx context.Context) error {
-		list, listErr := s.k.pods(ctx)
-		if listErr == nil && len(list) != s.replicas() {
-			listErr = fmt.Errorf("%d pods", len(list))
-		}
-		return listErr
-	})
-	if err != nil {
+	if _, err := s.k.ns(ctx, "rollout", "status", "deployment/shelly-manager", "--timeout=5m"); err != nil {
 		return "", err
 	}
 	pods, err := s.serverPods(ctx)
@@ -231,15 +222,11 @@ func (s *installation) upgrade(ctx context.Context) (string, error) {
 	return fmt.Sprintf("%d new pod(s), step 4 done, passwords encrypted", len(pods)), s.records(ctx, []string{installed}, nil)
 }
 
-func (s *installation) upgradeUnderLoad(ctx context.Context) (string, error) {
-	if err := s.backup(ctx); err != nil {
-		return "", err
-	}
-	return s.underLoad(ctx, s.upgrade)
-}
-
-func (s *installation) interruptedUnderLoad(ctx context.Context) (string, error) {
-	return s.underLoad(ctx, s.interruptedUpgrade)
+// replacedUnderLoad replaces the pods on the encrypted database while the load reads and writes.
+func (s *installation) replacedUnderLoad(ctx context.Context) (string, error) {
+	return s.underLoad(ctx, func(ctx context.Context) (string, error) {
+		return "pods replaced", s.restart(ctx)
+	})
 }
 
 // scale asks for three pods.
@@ -286,12 +273,13 @@ func (s *installation) serverProofs(more ...proof) []proof {
 		{"stop and start", 10 * time.Minute, s.stopAndStart},
 	}, more...)
 	return append(proofs,
-		proof{"upgrade under load", 15 * time.Minute, s.upgradeUnderLoad},
+		proof{"upgrade", 15 * time.Minute, s.upgrade},
 		proof{"go back from a dump", 20 * time.Minute, s.goBack},
-		proof{"interrupted upgrade under load", 20 * time.Minute, s.interruptedUnderLoad},
+		proof{"interrupted upgrade", 20 * time.Minute, s.interruptedUpgrade},
 		proof{"go back again", 20 * time.Minute, s.goBack},
 		proof{"scale to 3", 10 * time.Minute, s.scale},
-		proof{"upgrade with 3 pods under load", 15 * time.Minute, s.upgradeUnderLoad},
+		proof{"upgrade with 3 pods", 20 * time.Minute, s.upgrade},
+		proof{"replace 3 pods under load", 15 * time.Minute, s.replacedUnderLoad},
 		proof{"remove and install again", 15 * time.Minute, s.removeAndInstall},
 	)
 }
