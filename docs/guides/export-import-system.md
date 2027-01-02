@@ -160,7 +160,8 @@ that fails or is killed too can forget that `.pre-restore` is the original: copy
 ### Restoring with the server stopped (SQLite)
 
 `shelly-manager restore <backup file>` checks and applies a backup at once, where the database
-file is. Use it when the server does not start.
+file is. Use it when the server does not start. To go back to an earlier version after an upgrade, that version's
+command does it: see [Roll back](upgrade-and-rollback.md#roll-back).
 
 1. Stop the server. **Stop a server of a release without this command yourself: the command does
    not see it.**

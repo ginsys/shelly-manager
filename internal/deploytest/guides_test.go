@@ -40,6 +40,10 @@ func TestGuideExamples(t *testing.T) {
 						slices.Collect(maps.Keys(entries)), "%s", name)
 					continue
 				}
+				// Lines for the restore Job are no parameter. test/cluster holds them to what the cluster run does.
+				if _, job := doc.Get("command").([]any); job && doc.Kind() == "" {
+					continue
+				}
 				params := map[string]any(nil)
 				switch {
 				case doc.Kind() == "ResourceSetInputProvider":

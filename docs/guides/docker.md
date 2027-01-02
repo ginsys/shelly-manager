@@ -154,13 +154,19 @@ The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`
 
 On the web page, open **Devices** and press **Search for devices**. To search from a shell instead:
 
-1. Start a search, with your admin key in place of `<key>`.
+1. Run this, paste your admin key and press Enter. Nothing shows, and the key stays out of your shell's history.
 
    ```sh
-   curl -X POST -H "Authorization: Bearer <key>" http://localhost:8080/api/v1/discover
+   read -rs key
    ```
 
-2. Wait a moment, then open **Devices** on the web page and press **Refresh**.
+2. Start a search.
+
+   ```sh
+   printf 'Authorization: Bearer %s\n' "$key" | curl -X POST -H @- http://localhost:8080/api/v1/discover; unset key
+   ```
+
+3. Wait a moment, then open **Devices** on the web page and press **Refresh**.
 
 You can also add a device by its address with **Add Device**.
 
@@ -261,9 +267,11 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
 
 1. On the web page, open **Backups** (in an older version **Export & Import**, then **Backup Management**) and
    make a backup. Keep the Output Directory that the form proposes, `./data/backups`.
-2. Copy the backups to the folder `backups` beside `compose.yaml`.
+2. Copy the backups to the folder `backups` beside `compose.yaml`. A backup holds your data, so the folder is
+   for you alone.
 
    ```sh
+   mkdir -p backups && chmod 700 backups
    docker compose cp shelly-manager:/data/exports/. ./backups
    ```
 
@@ -322,8 +330,8 @@ starts. Upgrade like this:
    docker compose logs shelly-manager
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page: it shows your
-   devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page and wait until it
+   has loaded, a few seconds: it shows your devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
    loaded".
 
 ### From v0.7.0-beta.1 or older
@@ -348,12 +356,13 @@ with a backup. This works with SQLite. Keep the downloaded file until the new se
    docker compose stop
    ```
 
-5. Copy your backup in and restore it, with the name of the downloaded file in place of `<file>`. The `chmod`
-   lets the server's user read it.
+5. Copy your backup in and restore it, with the name of the downloaded file in place of `<file>`. The first
+   `chmod` lets the server's user read the copy, the second closes your own file again.
 
    ```sh
    chmod 644 <file>
    docker compose cp <file> shelly-manager:/data/exports/
+   chmod 600 <file>
    docker compose run --rm shelly-manager ./shelly-manager restore /data/exports/<file>
    ```
 
@@ -365,15 +374,25 @@ with a backup. This works with SQLite. Keep the downloaded file until the new se
 
 ## Go back
 
-This works with SQLite, with the backup you made before the upgrade. Everything written after it is lost.
+This puts back what you had before the upgrade, with the backup you made before it. Everything written after that
+backup is lost. It works with SQLite; for another database see [PostgreSQL or MySQL](#postgresql-or-mysql).
 
-1. With the new version still running, open **Backups** and restore that backup. The server applies
-   it at its next start ([how](export-import-system.md#restoring-a-backup-sqlite)).
-2. Stop the server.
+The old version restores the backup itself, so go back to v0.7.0-beta.1 or later: v0.7.0-beta.0 cannot do it.
+
+1. Stop the server.
 
    ```sh
    docker compose stop
    ```
+
+2. Find your backup and note its full path. The old version's Backups page may not list it.
+
+   ```sh
+   docker compose run --rm shelly-manager find /data/exports -name '*.sqlite*'
+   ```
+
+   A backup that is only on your computer goes in first: `chmod 644 <file>`, so that the server's user can read
+   the copy, then `docker compose cp <file> shelly-manager:/data/exports/`, then `chmod 600 <file>`.
 
 3. Set `TAG` in `.env` back to the old version. Where that release has its own `compose.yaml`, download it.
    Then check the version, as in [Upgrade](#upgrade) step 3. A release that does not know
@@ -388,49 +407,23 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    docker compose config --images
    ```
 
-4. Start it.
+4. Move the upgraded database aside and restore your backup, with its path in place of both `<path>`. Nothing
+   is deleted.
+
+   ```sh
+   docker compose run --rm shelly-manager sh -c 'ls "<path>" && mkdir /data/upgraded && mv /data/shelly.db* /data/upgraded/ && ./shelly-manager restore "<path>"'
+   ```
+
+   It says `Restored`. `File exists` means that an earlier try made `/data/upgraded`: look in it before you go
+   on. Where your database is already in it, run only `./shelly-manager restore "<path>"` in the same way.
+
+5. Only after `Restored`, start the server: without a restore it would start with an empty database.
 
    ```sh
    docker compose up -d --wait
    ```
 
-5. Check that the server runs on your backup, with your admin key in place of `<key>`. A healthy server does
-   not show that: where the restored database cannot be opened, the server puts the upgraded one back.
-
-   ```sh
-   curl -H "Authorization: Bearer <key>" http://localhost:8080/api/v1/import/restore
-   ```
-
-   `last_result` must say `applied`, with the time of this start. An error instead of that answer, such as for
-   a mistyped key, says nothing about the restore: correct the command and ask again. Only where the answer
-   comes and does not say so, do not use the server:
-   [restore with the server stopped](#if-the-upgraded-server-does-not-start), with the same backup.
-
-### If the upgraded server does not start
-
-1. Stop it.
-
-   ```sh
-   docker compose stop
-   ```
-
-2. Find the backup. The web page's form proposes a folder below `/data/exports`, so search the whole of it.
-
-   ```sh
-   docker compose run --rm shelly-manager find /data/exports -name '*.sqlite*'
-   ```
-
-3. Restore it, with its full path from step 2 in place of `<path>`.
-
-   ```sh
-   docker compose run --rm shelly-manager ./shelly-manager restore <path>
-   ```
-
-4. Set `TAG` in `.env` back to the old version, check it with `docker compose config --images`, then
-   `docker compose up -d --wait`. Without an admin key, first read [Go back](#go-back) step 3.
-
-For a backup that lies outside the volume, copy it in first: `docker compose cp <file> shelly-manager:/data/exports/`.
-The server's user (10001) must be able to read the file.
+Once the old version shows your devices, you can delete `/data/upgraded`.
 
 ## Remove
 
@@ -458,4 +451,8 @@ The steps above use SQLite. For another database, add its settings to `.env`:
 
 See [PostgreSQL](../development/postgresql-configuration.md) and
 [MySQL](../development/mysql-provider-usage.md). MySQL must be 8.0.17 or later, with InnoDB tables;
-MariaDB is refused. The web page restores SQLite only: back up your database with its own tools.
+MariaDB is refused. Back up your database with its own tools, and make such a dump before every upgrade. A dump
+holds your data: run `umask 077` before you make it, so that only you can read the file.
+
+To go back after an upgrade, stop the server, load that dump into an **empty** database, name that database in
+`.env`, set `TAG` to the old version and start it.

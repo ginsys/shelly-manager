@@ -492,8 +492,8 @@ starts. Do not upgrade as above, but so:
    kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page: it shows your
-   devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page and wait until it
+   has loaded, a few seconds: it shows your devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
    loaded".
 
 To replace the key later, see [Replace the encryption key](kubernetes-upgrade-and-recovery.md#replace-the-encryption-key),
@@ -529,7 +529,7 @@ such as an image that cannot be fetched, do not restore: correct that reason ins
 If no new pod appears at all, there is no log to read: `kubectl -n shelly-manager get events` says why, for
 example a quota of your namespace.
 
-For that restore, get the files of the newer version again, and go back with the backup you made before the
+For that restore, keep the files of the older version, and go back with the backup you made before the
 upgrade. Everything written after the backup is lost.
 
 1. Stop the server, and wait until the second command shows no pod:
@@ -539,8 +539,10 @@ upgrade. Everything written after the backup is lost.
      kubectl -n shelly-manager get pods -l app.kubernetes.io/name=shelly-manager
    ```
 
-2. [Restore](#restore), with the `release` folder of the version you ran last.
-3. Get the files of the older version, then `kubectl apply -k mine`. This starts the server again.
+2. Restore, with the `release` folder of the **older** version. With SQLite, do
+   [Go back with SQLite](kubernetes-upgrade-and-recovery.md#go-back-with-sqlite), with `release/restore-job.yaml`.
+   With PostgreSQL or MySQL, [load your dump into a new, empty database](#restore).
+3. `kubectl apply -k mine`. This starts the server again.
 
 ## Restore
 

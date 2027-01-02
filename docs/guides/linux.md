@@ -189,13 +189,19 @@ The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`
 
 On the web page, open **Devices** and press **Search for devices**. To search from a shell instead:
 
-1. Start a search, with your admin key in place of `<key>`.
+1. Run this, paste your admin key and press Enter. Nothing shows, and the key stays out of your shell's history.
 
    ```sh
-   curl -X POST -H "Authorization: Bearer <key>" http://localhost:8080/api/v1/discover
+   read -rs key
    ```
 
-2. Wait a moment, then open **Devices** on the web page and press **Refresh**.
+2. Start a search.
+
+   ```sh
+   printf 'Authorization: Bearer %s\n' "$key" | curl -X POST -H @- http://localhost:8080/api/v1/discover; unset key
+   ```
+
+3. Wait a moment, then open **Devices** on the web page and press **Refresh**.
 
 You can also add a device by its address with **Add Device**.
 
@@ -350,21 +356,31 @@ starts. Upgrade like this:
    sudo journalctl -u shelly-manager
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page: it shows your
-   devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page and wait until it
+   has loaded, a few seconds: it shows your devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
    loaded".
 
 ## Go back
 
-This works with SQLite, with the backup you made before the upgrade. Everything written after it is lost.
+This puts back what you had before the upgrade, with the backup you made before it. Everything written after that
+backup is lost. It works with SQLite; for another database see [PostgreSQL or MySQL](#postgresql-or-mysql).
 
-1. With the new version still running, open **Backups** and restore that backup. The server applies
-   it at its next start ([how](export-import-system.md#restoring-a-backup-sqlite)).
-2. Stop the server.
+The old version restores the backup itself, so go back to v0.7.0-beta.1 or later: v0.7.0-beta.0 cannot do it.
+
+1. Stop the server.
 
    ```sh
    sudo systemctl stop shelly-manager
    ```
+
+2. Find your backup and note its full path. The old version's Backups page may not list it.
+
+   ```sh
+   sudo find /var/lib/shelly-manager/exports -name '*.sqlite*'
+   ```
+
+   A backup that lies elsewhere goes in first, so that the server's user can read it:
+   `sudo install -m 600 -o shelly-manager <file> /var/lib/shelly-manager/`.
 
 3. Point the link back at the old version and take its service file. A release that does not know
    `SHELLY_SECURITY_ADMIN_AUTH` needs an admin key: before you go back to one, write a key in
@@ -379,40 +395,17 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
    sudo systemctl daemon-reload
    ```
 
-4. Start it.
+4. Move the upgraded database aside, with the backup's path in place of `<path>`. Nothing is deleted.
 
    ```sh
-   sudo systemctl start shelly-manager
+   sudo sh -c 'cd /var/lib/shelly-manager && ls "<path>" && mkdir upgraded && mv shelly.db* upgraded/'
    ```
 
-5. Check that the server runs on your backup, with your admin key in place of `<key>`. A running server does
-   not show that: where the restored database cannot be opened, the server puts the upgraded one back.
+   `File exists` means that an earlier try made the folder `upgraded`: look in it before you go on. Where your
+   database is already in it, go on with step 5.
 
-   ```sh
-   curl -H "Authorization: Bearer <key>" http://localhost:8080/api/v1/import/restore
-   ```
-
-   `last_result` must say `applied`, with the time of this start. An error instead of that answer, such as for
-   a mistyped key, says nothing about the restore: correct the command and ask again. Only where the answer
-   comes and does not say so, do not use the server:
-   [restore with the server stopped](#if-the-upgraded-server-does-not-start), with the same backup.
-
-### If the upgraded server does not start
-
-1. Stop it.
-
-   ```sh
-   sudo systemctl stop shelly-manager
-   ```
-
-2. Find the backup. The web page's form proposes a folder below the exports folder, so search the whole of it.
-
-   ```sh
-   sudo find /var/lib/shelly-manager/exports -name '*.sqlite*'
-   ```
-
-3. Restore it, with its full path from step 2 in place of `<path>`. The command runs as the server's user, with
-   your settings.
+5. Restore your backup, with its path in place of `<path>`. The command runs as the server's user, with your
+   settings.
 
    ```sh
    sudo systemd-run --pipe --wait --quiet \
@@ -424,10 +417,13 @@ This works with SQLite, with the backup you made before the upgrade. Everything 
      /opt/shelly-manager/current/shelly-manager restore <path>
    ```
 
-4. Point the link back at the old version and start it, as in [Go back](#go-back) steps 3 and 4.
+6. Only after `Restored`, start the server: without a restore it would start with an empty database.
 
-For a backup that lies elsewhere, copy it in first, so that the server's user can read it:
-`sudo install -m 600 -o shelly-manager <file> /var/lib/shelly-manager/`.
+   ```sh
+   sudo systemctl start shelly-manager
+   ```
+
+Once the old version shows your devices, you can delete `/var/lib/shelly-manager/upgraded`.
 
 ## Remove
 
@@ -453,4 +449,8 @@ The steps above use SQLite. For another database, add the settings in
 [the Docker page's table](docker.md#postgresql-or-mysql) as lines to your file, and restart the server. The web
 page's **Backup file** holds all data except the stored export files as a SQLite file, and **Restore** puts a file
 from the page's list back while the server runs. That does not help when the database itself is lost: back it up
-with its own tools.
+with its own tools, and make such a dump before every upgrade. A dump holds your data: run `umask 077` before
+you make it, so that only you can read the file.
+
+To go back after an upgrade, stop the server, load that dump into an **empty** database, name that database in
+your file, point the link at the old version and start it.

@@ -34,8 +34,10 @@ the one you run.
    meant to break anything.
 3. **Take a backup of the database.** Create it in the web UI (Backups; in an older version Export & Import, then Backup Management)
    or with the export API, as [the export and import guide](export-import-system.md) and
-   [the UI guide](ui-guide.md) describe. Keep the backup's id: a rollback needs it. The rollback below
-   works for SQLite only.
+   [the UI guide](ui-guide.md) describe. Keep the backup's file name: a rollback needs it. The rollback below
+   works for SQLite only. For PostgreSQL or MySQL, make a dump with the database's own tools.
+4. **Have the encryption key ready.** A managed installation does not start without one. Your install guide says
+   how to make it and where it goes; see also [Stored passwords](../security/SECURITY_SECRETS.md#stored-passwords).
 
 ## Upgrade
 
@@ -65,33 +67,22 @@ and the next start repeats the step. This page gives no way back from that state
 
 ## Roll back
 
-**On Kubernetes, do not follow the steps below.** Follow Go back of your install:
-[with Flux](kubernetes-upgrade-and-recovery.md#go-back) or
+Follow Go back of your install: [Docker](docker.md#go-back), [Linux](linux.md#go-back),
+[Kubernetes with Flux](kubernetes-upgrade-and-recovery.md#go-back) or
 [without Flux](kubernetes-without-flux.md#go-back).
 
-A restore is staged on a **running** manager and applied at the **next start** of the manager, so
-the order matters:
+For another install with SQLite the way is the same:
 
-1. With the upgraded manager still running, stage the backup you took before the upgrade. In the web UI use
-   **Stage restore**; through the API it is `POST /api/v1/import/restore` with the backup's id. The
-   [export and import guide](export-import-system.md#restoring-a-backup-sqlite) has the checks and the
-   space it needs.
-2. Stop the manager. For a rolling update, scale to 0 first.
+1. Stop the manager, and check that your backup file from before the upgrade is there.
+2. Move the database file and the files beside it (`shelly.db*`) into a new folder on the same volume. Delete
+   nothing.
 3. Pin the previous tag for both images, as above.
-4. Start the manager. The previous version applies the staged backup before it opens the database, then
-   migrates it.
+4. Run the **previous** version's `shelly-manager restore <backup file>`, as
+   [the export and import guide](export-import-system.md#restoring-with-the-server-stopped-sqlite) describes.
+   It has the command from v0.7.0-beta.1 on.
+5. Only after `Restored`, start the manager.
 
-**If the upgraded manager does not start**, restore with it stopped: run
-`shelly-manager restore <backup file>` with the newer program or image, as
-[the export and import guide](export-import-system.md#restoring-with-the-server-stopped-sqlite)
-describes, then pin the previous tag and start. Stop a manager of a release without this command
-yourself first: the command does not see it.
+Everything written after the backup is lost.
 
-Two things to know:
-
-- The previous release must be one whose manager applies a staged restore at start. Every release does.
-- The upgraded database stays beside the database file as `<database file>.pre-restore` until the next
-  restore. It is your way back to the upgraded state.
-
-**Pinning the previous tag alone is not a rollback.** Nothing shows an older manager running on a
-database a newer one has migrated, so restore the backup.
+**Pinning the previous tag alone is not a rollback.** An older manager does not run on a database that a newer
+one has upgraded, so restore the backup.
