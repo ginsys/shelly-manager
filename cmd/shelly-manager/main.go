@@ -93,8 +93,9 @@ var discoverCmd = &cobra.Command{
 			network = "auto"
 		}
 
-		if network == "auto" && len(cfg.Discovery.Networks) > 0 {
-			fmt.Printf("Discovering devices on configured networks: %v\n", cfg.Discovery.Networks)
+		// A read that fails prints nothing here; the search says why.
+		if networks, err := shellyService.Networks(); network == "auto" && err == nil && len(networks) > 0 {
+			fmt.Printf("Discovering devices on configured networks: %v\n", networks)
 		} else if network != "auto" {
 			fmt.Printf("Discovering devices on network %s...\n", network)
 		}
@@ -766,6 +767,7 @@ func initApp() {
 
 	// Initialize service with logger
 	shellyService = service.NewServiceWithLogger(dbManager, cfg, logger)
+	shellyService.ApplyLogLevel() // a level set on the Admin page, where the configuration fixes none
 
 	// Initialize notification service
 	emailConfig := notification.EmailSMTPConfig{
@@ -877,16 +879,21 @@ func initApp() {
 		logger.WithFields(map[string]any{"component": "sync_engine", "plugin": "backup", "error": err.Error()}).Warn("Backup plugin not found for DB manager injection")
 	}
 
+	networks, unread := shellyService.Networks()
+	if unread != nil {
+		logger.WithFields(map[string]any{"error": unread.Error(), "component": "app"}).
+			Warn("Could not read the networks set on the Admin page")
+	}
 	logger.WithFields(map[string]any{
 		"database":  cfg.DatabaseTarget(),
-		"networks":  cfg.Discovery.Networks,
+		"networks":  networks,
 		"component": "app",
 	}).Info("Shelly Manager initialized")
 
 	fmt.Printf("Shelly Manager initialized\n")
 	fmt.Printf("Database: %s\n", cfg.DatabaseTarget())
-	if len(cfg.Discovery.Networks) > 0 {
-		fmt.Printf("Discovery networks: %v\n", cfg.Discovery.Networks)
+	if len(networks) > 0 {
+		fmt.Printf("Discovery networks: %v\n", networks)
 	}
 }
 

@@ -8,6 +8,7 @@
     <p v-if="error" class="err" data-testid="configuration-error">The configuration could not be read: {{ error }}</p>
     <template v-if="configuration">
       <p class="file">Settings file: <code>{{ configuration.settings_file }}</code></p>
+      <p v-if="configuration.page_values_unread" class="err" data-testid="page-values-unread">The values set on the Admin page could not be read, so the networks, the search time and the log level may differ from what is shown.</p>
       <component :is="part.folded ? 'details' : 'div'" v-for="part in parts" :key="part.title">
         <component :is="part.folded ? 'summary' : 'h3'">{{ part.title }} ({{ part.count }})</component>
         <table v-if="part.count">
@@ -69,6 +70,7 @@ function from({ origin, variable }: Setting): string {
     case 'secret_file': return `secret file (${variable})`
     case 'changed_on_page': return 'changed on the Admin page, until the server restarts'
     case 'changed_while_running': return 'changed while the server runs, until restart'
+    case 'set_on_page': return 'set on this page'
   }
 }
 

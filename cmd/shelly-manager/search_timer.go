@@ -9,8 +9,9 @@ import (
 // searchLook is how often the server looks whether a search of its own is due.
 const searchLook = 30 * time.Second
 
-// joinLook is how often the server looks for devices that wait to be configured.
-const joinLook = 5 * time.Second
+// joinLook is how often the server looks for devices that wait to be configured, and for a log level
+// set on the Admin page of another server. The Log card of the page names these 5 seconds.
+var joinLook = 5 * time.Second
 
 // searchStopWait is how long a stop waits for a look in progress: one that hangs on the database
 // must not hold the stop of the server.
@@ -20,13 +21,17 @@ var searchStopWait = 5 * time.Second
 type joiner interface {
 	SettleSessions()
 	LookForJoined()
+	ApplyLogLevel()
 }
 
 // startJoins settles the sessions before the server listens, so that no poll or late report gives a task that
 // was silent while the server was off a new time, and then starts the looks.
 func startJoins(h joiner) (stop func()) {
 	h.SettleSessions()
-	return startTimer(joinLook, h.LookForJoined)
+	return startTimer(joinLook, func() {
+		h.ApplyLogLevel()
+		h.LookForJoined()
+	})
 }
 
 // waitLook is how often the server tries the devices that are waited for.

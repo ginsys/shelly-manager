@@ -1,16 +1,19 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ginsys/shelly-manager/internal/api/middleware"
 	"github.com/ginsys/shelly-manager/internal/config"
 	"github.com/ginsys/shelly-manager/internal/security"
+	"github.com/ginsys/shelly-manager/internal/service"
 	"github.com/ginsys/shelly-manager/internal/sync"
 )
 
@@ -71,7 +74,12 @@ type settingRow struct {
 type configurationAnswer struct {
 	SettingsFile string       `json:"settings_file"`
 	Settings     []settingRow `json:"settings"`
+	// PageValuesUnread says that the stored values could not be read: the rows show none of them.
+	PageValuesUnread bool `json:"page_values_unread,omitempty"`
 }
+
+// storedReadLimit is how long All settings waits for the values set on the page (tests shorten it).
+var storedReadLimit = 3 * time.Second
 
 // SetConfiguration notes, once at start, how the server is set up: GetConfiguration answers with it.
 func (h *Handler) SetConfiguration(cfg *config.Config) {
@@ -100,8 +108,27 @@ func (h *Handler) SetConfiguration(cfg *config.Config) {
 func (h *Handler) GetConfiguration(w http.ResponseWriter, r *http.Request) {
 	answer := h.configuration
 	answer.Settings = slices.Clone(answer.Settings)
+	onPage := map[string]string{} // the values in use that were set on the Admin page
+	if h.Service != nil {
+		// This card is where a person looks when the database does not answer, so it answers without it.
+		ctx, cancel := context.WithTimeout(r.Context(), storedReadLimit)
+		defer cancel()
+		settings, err := h.Service.PageSettings(ctx)
+		if err != nil {
+			answer.PageValuesUnread = true
+			h.logger.WithFields(map[string]any{"error": err.Error()}).Error("Failed to read the settings of the Admin page")
+		}
+		for _, setting := range settings {
+			if setting.Origin == service.SetOnPage {
+				onPage[setting.Name] = setting.Value
+			}
+		}
+	}
 	for i := range answer.Settings {
 		row := &answer.Settings[i]
+		if value, set := onPage[row.Name]; set {
+			row.Value, row.Origin, row.Variable = value, service.SetOnPage, ""
+		}
 		switch {
 		case row.Name == "security.admin_api_key" && h.adminKeyChanged.Load():
 			row.Value, row.Origin, row.Variable = "set", changedOnPage, ""

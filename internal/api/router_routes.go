@@ -58,6 +58,9 @@ func registerAPIRoutes(api *mux.Router, handler *Handler) {
 	api.HandleFunc("/admin/rotate-admin-key", handler.fixedWhenManaged(handler.RotateAdminKey,
 		"change the admin key where the server gets it (SHELLY_SECURITY_ADMIN_API_KEY or its _FILE; in Kubernetes its Secret) and restart the server")).Methods("POST")
 	api.HandleFunc("/admin/configuration", admin(handler.GetConfiguration)).Methods("GET")
+	api.HandleFunc("/admin/settings", admin(handler.GetPageSettings)).Methods("GET")
+	api.HandleFunc("/admin/settings/{name}", admin(handler.SetPageSetting)).Methods("PUT")
+	api.HandleFunc("/admin/settings/{name}", admin(handler.ResetPageSetting)).Methods("DELETE")
 
 	// The places whose password is gone, until somebody types it again.
 	api.HandleFunc("/passwords-to-enter", admin(handler.GetPasswordsToEnter)).Methods("GET")

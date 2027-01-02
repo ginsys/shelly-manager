@@ -25,6 +25,9 @@ const (
 // notSealed are the text and byte columns that are stored readable, each with why. A JSON column cannot
 // be listed: every one of them is sealed.
 var notSealed = map[string]string{
+	// A value that is a secret needs a column of its own, sealed.
+	"page_settings.name": noSecret, "page_settings.value": address,
+
 	"devices.ip": address, "devices.mac": address, "devices.type": noSecret, "devices.name": noSecret,
 	"devices.firmware": noSecret, "devices.status": noSecret, "devices.template_ids": noSecret,
 	"devices.hostname": address, "devices.first_hostname": address, "devices.search_name": noSecret,

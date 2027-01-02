@@ -1,0 +1,184 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ginsys/shelly-manager/internal/config"
+	"github.com/ginsys/shelly-manager/internal/database"
+	"github.com/ginsys/shelly-manager/internal/discovery"
+	"github.com/ginsys/shelly-manager/internal/logging"
+)
+
+// asked is what the last search, a made-up one, was asked to do.
+type asked struct {
+	networks []string
+	wait     time.Duration
+}
+
+func fakeScan(s *ShellyService) *asked {
+	last := &asked{}
+	s.SetDiscoverFunc(func(_ context.Context, networks []string, wait time.Duration) ([]discovery.ShellyDevice, error) {
+		*last = asked{networks, wait}
+		return nil, nil
+	})
+	return last
+}
+
+func pageConfig() *config.Config {
+	cfg := createTestConfig()
+	cfg.Discovery.Networks = []string{"192.0.2.0/24"}
+	cfg.Discovery.Timeout = 5
+	return cfg
+}
+
+// ginsys/shelly-manager#1201: what a person sets on the Admin page counts for the next search, stays
+// for a server that starts later, and gives way to the default again.
+func TestPageSettings_TheNextSearchUsesThem(t *testing.T) {
+	db := createTestDB(t)
+	server := NewService(db, pageConfig())
+	last := fakeScan(server)
+	var probed time.Duration
+	server.probe = func(_ context.Context, _ string, wait time.Duration) (*discovery.ShellyDevice, error) {
+		probed = wait
+		return nil, nil
+	}
+	search(t, server, "", "")
+	assert.Equal(t, asked{[]string{"192.0.2.0/24"}, 5 * time.Second}, *last)
+
+	require.NoError(t, server.SetPageSetting(SettingNetworks, "198.51.100.0/24,\n203.0.113.0/28"))
+	require.NoError(t, server.SetPageSetting(SettingTimeout, " 9 "))
+	set := asked{[]string{"198.51.100.0/24", "203.0.113.0/28"}, 9 * time.Second}
+	search(t, server, "", "")
+	assert.Equal(t, set, *last)
+	_, err := server.DiscoverHost("192.0.2.1", "")
+	require.NoError(t, err)
+	assert.Equal(t, set.wait, probed, "adding a device by its address")
+
+	restarted := NewService(db, pageConfig())
+	last = fakeScan(restarted)
+	search(t, restarted, "", "")
+	assert.Equal(t, set, *last)
+
+	require.NoError(t, restarted.ResetPageSetting(SettingNetworks))
+	require.NoError(t, restarted.ResetPageSetting(SettingTimeout))
+	search(t, restarted, "", "")
+	assert.Equal(t, asked{[]string{"192.0.2.0/24"}, 5 * time.Second}, *last)
+}
+
+func TestPageSettings_ARunningSearchKeepsItsValues(t *testing.T) {
+	server := NewService(createTestDB(t), pageConfig())
+	last := fakeScan(server)
+	run, err := server.StartDeviceSearch("auto", "", "")
+	require.NoError(t, err)
+	require.NotNil(t, run)
+	require.NoError(t, server.SetPageSetting(SettingNetworks, "198.51.100.0/24"))
+	require.NoError(t, server.SetPageSetting(SettingTimeout, "9"))
+	run()
+	assert.Equal(t, asked{[]string{"192.0.2.0/24"}, 5 * time.Second}, *last)
+}
+
+// The configuration of the server wins over a value that is stored, as where somebody fixes a setting
+// after it was set on the page.
+func TestPageSettings_TheConfigurationWins(t *testing.T) {
+	db := createTestDB(t)
+	require.NoError(t, database.SavePageSetting(db.GetDB(), SettingNetworks, "198.51.100.0/24"))
+	require.NoError(t, database.SavePageSetting(db.GetDB(), SettingTimeout, "9"))
+	require.NoError(t, database.SavePageSetting(db.GetDB(), SettingLogLevel, "debug"))
+	cfg := pageConfig()
+	cfg.Logging.Level = "warn"
+	cfg.SetOrigin(SettingNetworks, config.Origin{Kind: config.FromVariable, Variable: "SHELLY_DISCOVERY_NETWORKS"})
+	cfg.SetOrigin(SettingTimeout, config.Origin{Kind: config.FromFile})
+	cfg.SetOrigin(SettingLogLevel, config.Origin{Kind: config.FromFile})
+	server := NewService(db, cfg)
+	last := fakeScan(server)
+
+	search(t, server, "", "")
+	assert.Equal(t, asked{[]string{"192.0.2.0/24"}, 5 * time.Second}, *last)
+	settings, err := server.PageSettings(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []PageSetting{
+		{Name: SettingNetworks, Value: "192.0.2.0/24", Origin: config.FromVariable,
+			Variable: "SHELLY_DISCOVERY_NETWORKS", Unused: true},
+		{Name: SettingTimeout, Value: "5", Origin: config.FromFile, Unused: true},
+		{Name: SettingLogLevel, Value: "warn", Origin: config.FromFile, Unused: true},
+	}, settings)
+	for _, name := range []string{SettingNetworks, SettingTimeout, SettingLogLevel} {
+		var fixed FixedSettingError
+		assert.True(t, errors.As(server.SetPageSetting(name, "1"), &fixed), "set %s", name)
+		assert.True(t, errors.As(server.ResetPageSetting(name), &fixed), "reset %s", name)
+	}
+}
+
+func TestPageSettings_Refusals(t *testing.T) {
+	db := createTestDB(t)
+	server := NewService(db, pageConfig())
+	for _, name := range []string{"discovery.enable_mdns", "security.admin_api_key", ""} {
+		assert.ErrorIs(t, server.SetPageSetting(name, "1"), ErrNoPageSetting, name)
+		assert.ErrorIs(t, server.ResetPageSetting(name), ErrNoPageSetting, name)
+	}
+	for name, values := range map[string][]string{
+		SettingNetworks: {"", " ,\n", "192.168.1.1", "-1", "192.168.1.0/33", "2001:db8::/64", "192.168.1.0/24, x"},
+		SettingTimeout:  {"", "0", "61", "2.5", "-1", "5s", "5\n6"},
+		SettingLogLevel: {"", "INFO", "verbose", "-1", "info\nwarn"},
+	} {
+		for _, value := range values {
+			var refused SettingValueError
+			assert.True(t, errors.As(server.SetPageSetting(name, value), &refused), "%s %q", name, value)
+		}
+	}
+	stored, err := database.PageSettings(db.GetDB())
+	require.NoError(t, err)
+	assert.Empty(t, stored)
+}
+
+// The level counts for the loggers that were made from the one of the service, and a server takes
+// over a level that another one saved.
+func TestPageSettings_TheLogLevel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.log")
+	logger, err := logging.New(logging.Config{Level: "info", Format: "json", Output: path})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = logger.Close() })
+	derived := logger.WithFields(map[string]any{"component": "made up"})
+	db := createTestDB(t)
+	cfg := pageConfig()
+	cfg.Logging.Level = "info"
+	server := NewServiceWithLogger(db, cfg, logger)
+	written := func(line string) bool {
+		content, readErr := os.ReadFile(path)
+		require.NoError(t, readErr)
+		return strings.Contains(string(content), line)
+	}
+
+	derived.Debug("before")
+	require.NoError(t, database.SavePageSetting(db.GetDB(), SettingLogLevel, "debug")) // by another server
+	server.ApplyLogLevel()
+	derived.Debug("taken over")
+	require.NoError(t, server.SetPageSetting(SettingLogLevel, "error"))
+	derived.Warn("quiet")
+	require.NoError(t, server.ResetPageSetting(SettingLogLevel))
+	derived.Info("back")
+	derived.Debug("not again")
+	assert.False(t, written("before"))
+	assert.True(t, written("taken over"))
+	assert.False(t, written("quiet"))
+	assert.True(t, written("back"))
+	assert.False(t, written("not again"))
+
+	pool, err := db.GetDB().DB()
+	require.NoError(t, err)
+	require.NoError(t, pool.Close()) // every read fails from here
+	server.ApplyLogLevel()
+	server.ApplyLogLevel()
+	text, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(text), "Could not read the log level"))
+}

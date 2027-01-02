@@ -26,9 +26,16 @@ type Config struct {
 // Logger wraps slog.Logger with additional functionality
 type Logger struct {
 	*slog.Logger
-	level  slog.Level
+	level  *slog.LevelVar // shared with every logger made from this one
 	config Config
 	file   *os.File // Track file handle for proper cleanup
+}
+
+// SetLevel changes the level of this logger and of every logger made from it. A word that New does
+// not know counts as info there and here.
+func (l *Logger) SetLevel(level string) {
+	parsed, _ := parseLevel(level)
+	l.level.Set(parsed)
 }
 
 // New creates a new structured logger
@@ -56,9 +63,11 @@ func New(config Config) (*Logger, error) {
 		return nil, err
 	}
 
-	// Create handler options
+	// Create handler options. The level is a variable, which SetLevel changes while the program runs.
+	current := &slog.LevelVar{}
+	current.Set(level)
 	opts := &slog.HandlerOptions{
-		Level: level,
+		Level: current,
 		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
 			// Customize timestamp format
 			if a.Key == slog.TimeKey {
@@ -81,7 +90,7 @@ func New(config Config) (*Logger, error) {
 
 	return &Logger{
 		Logger: logger,
-		level:  level,
+		level:  current,
 		config: config,
 		file:   file,
 	}, nil
