@@ -142,10 +142,9 @@ func TestKubernetesRestoreJob(t *testing.T) {
 	var jobEnv []string
 	entries, _ := container.Get("env").([]any)
 	for _, e := range entries {
-		entry := deploytest.Object(e.(map[string]any))
-		key, _ := entry.Get("name").(string)
-		value, _ := entry.Get("value").(string)
-		jobEnv = append(jobEnv, key+"="+inImage(value))
+		if v, ok := variable(deploytest.Object(e.(map[string]any))); ok {
+			jobEnv = append(jobEnv, inImage(v))
+		}
 	}
 	run := func(file string) (string, error) {
 		var args []string

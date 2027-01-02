@@ -6,7 +6,7 @@ repository:
 | File | What it holds |
 |---|---|
 | `compose.yaml` | how the server runs; you download it |
-| `.env` | the version you install, your admin key and your settings; you write it |
+| `.env` | the version you install, your two keys and your settings; you write it |
 
 **The first release after v0.7.0-beta.1 is the first one with this `compose.yaml`.** For v0.7.0-beta.1 and
 older releases the download below fails.
@@ -36,10 +36,12 @@ The commands use `vX.Y.Z` for the version you install. The releases are listed o
    curl -fLO https://raw.githubusercontent.com/ginsys/shelly-manager/vX.Y.Z/deploy/docker/server/compose.yaml
    ```
 
-3. Make an admin key. The command prints it.
+3. Make two keys. Each command prints one. The first is the admin key, which you sign in with. The second is
+   the encryption key: the server stores your devices' passwords encrypted with it.
 
    ```sh
    openssl rand -hex 32
+   openssl rand -base64 32
    ```
 
 4. Make the file `.env` beside `compose.yaml`, readable by you alone.
@@ -49,13 +51,17 @@ The commands use `vX.Y.Z` for the version you install. The releases are listed o
    chmod 600 .env
    ```
 
-5. Open it in an editor and write your version, the key and your networks:
+5. Open it in an editor and write your version, the keys and your networks:
 
    ```text
    TAG=vX.Y.Z
-   SHELLY_SECURITY_ADMIN_API_KEY=the-key-from-step-3
+   SHELLY_SECURITY_ADMIN_API_KEY=the-first-key-from-step-3
+   SHELLY_SECURITY_ENCRYPTION_KEY=the-second-key-from-step-3
    SHELLY_DISCOVERY_NETWORKS=192.168.1.0/24
    ```
+
+6. **Keep a copy of the encryption key somewhere else,** such as in a password manager. Without it nobody can
+   read the saved passwords, also not from a backup.
 
 A value that holds a `$` goes in single quotes, else Compose reads `$name` as a variable
 ([Docker's rules](https://docs.docker.com/reference/compose-file/container-spec/#env_file-format)).
@@ -82,8 +88,9 @@ This page writes 8080 for the web page's port. If you set `PUBLISH_PORT`, use yo
 and in the steps.
 
 The file runs the server as a [managed deployment](../security/SECURITY_SECRETS.md#managed-deployment): it
-does not start without an admin key, unless you say there is none, and you change the key in `.env`, not on the
-web page.
+does not start without an admin key, unless you say there is none, or without the encryption key. You change the
+keys in `.env`, not on the web page. To replace the encryption key, see
+[Stored passwords](../security/SECURITY_SECRETS.md#stored-passwords).
 
 After a change to `.env` on a running server, run `docker compose up -d --wait`.
 
@@ -97,7 +104,7 @@ SHELLY_SECURITY_ADMIN_AUTH=none
 ```
 
 The web page then asks for no key, and in the `curl` commands on this page you leave out the `Authorization`
-header. Without the first line Compose does not start the server.
+header. Without the first line Compose does not start the server. The encryption key stays as it is.
 
 **Anybody who reaches the server can use it, and can download a backup that holds the saved passwords.** Do this
 only where something else decides who reaches it: a sign-in proxy that is the only way in, or a network where you
@@ -283,6 +290,31 @@ A new container keeps the volume. Losing the volume loses all of it, so keep cop
    ```
 
 `curl http://localhost:8080/api/v1/version` shows the version that runs.
+
+### If you have no encryption key yet
+
+The server does not start without one. Upgrade like this:
+
+1. [Back up](#back-up). Keep that backup: it is your way back.
+2. Make a key with `openssl rand -base64 32`. Keep a copy of it somewhere else. Add it to `.env`:
+
+   ```text
+   SHELLY_SECURITY_ENCRYPTION_KEY=<the key>
+   ```
+
+3. Stop the server, and every other server and command that uses this database.
+
+   ```sh
+   docker compose stop
+   ```
+
+4. Do steps 2 to 4 of [Upgrade](#upgrade). They start the new server.
+5. Look in the log for `Stored passwords are now encrypted with key`. With the log level `warn` or `error` the line
+   does not appear: then the sign is that the Devices page does not say "Passwords are stored readable".
+
+   ```sh
+   docker compose logs shelly-manager
+   ```
 
 ### From v0.7.0-beta.1 or older
 

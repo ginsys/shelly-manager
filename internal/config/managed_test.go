@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,8 +14,23 @@ func managedConfig(managed bool, admin, agent, metrics string) *Config {
 	c.Security.AdminAPIKey = admin
 	c.Security.AgentAPIKey = agent
 	c.Security.MetricsAPIKey = metrics
+	c.Security.EncryptionKey = base64.StdEncoding.EncodeToString([]byte("made-up-key-of-32-bytes-for-test"))
 	return c
 }
+
+func withoutEncryptionKey(c *Config, key string) *Config {
+	c.Security.EncryptionKey = key
+	return c
+}
+
+func withoutAdminAuth(c *Config) *Config {
+	c.Security.AdminAuth = AdminAuthNone
+	return c
+}
+
+// The whole message: a person who mislaid their key must not read only "make a new one".
+const noEncryptionKey = "No encryption key. Set SHELLY_SECURITY_ENCRYPTION_KEY or SHELLY_SECURITY_ENCRYPTION_KEY_FILE. " +
+	"If this server had a key before, set that one. If not, make a new one (openssl rand -base64 32) and keep a copy of it outside this server."
 
 func TestValidateManagedDeployment(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -45,6 +61,13 @@ func TestValidateManagedDeployment(t *testing.T) {
 		"no metrics key and no agent key":    {config: managedConfig(false, "admin", "", "")},
 		"metrics key without any other key":  {config: managedConfig(false, "", "", "scrape")},
 		"admin equals agent, as it did work": {config: managedConfig(false, "same", "same", "")},
+		"managed without an encryption key": {config: withoutEncryptionKey(managedConfig(true, "admin", "", ""), ""),
+			want: []string{noEncryptionKey}},
+		"managed with a blank encryption key": {config: withoutEncryptionKey(managedConfig(true, "admin", "", ""), " \n"),
+			want: []string{noEncryptionKey}},
+		"managed without any key, no admin auth": {config: withoutAdminAuth(withoutEncryptionKey(managedConfig(true, "", "", ""), "")),
+			want: []string{noEncryptionKey}},
+		"not managed, no encryption key": {config: withoutEncryptionKey(managedConfig(false, "admin", "", ""), "")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("SHELLY_SECURITY_VALIDATION_TEST_MODE", c.testMode)

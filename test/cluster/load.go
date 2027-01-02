@@ -216,18 +216,19 @@ func (s *installation) upgrade(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	finished := false
+	finished, sealed := false, false
 	for _, p := range pods {
 		log, err := s.k.ns(ctx, "logs", p.Metadata.Name)
 		if err != nil {
 			return "", err
 		}
 		finished = finished || finishedStep4(log)
+		sealed = sealed || strings.Contains(log, encrypted)
 	}
-	if !finished {
-		return "", errors.New("no new pod says it finished step 4 (websocket keys)")
+	if !finished || !sealed {
+		return "", fmt.Errorf("the new pods did not both finish step 4 (%t) and encrypt what is stored (%t)", finished, sealed)
 	}
-	return fmt.Sprintf("%d new pod(s), step 4 done", len(pods)), s.records(ctx, []string{installed}, nil)
+	return fmt.Sprintf("%d new pod(s), step 4 done, passwords encrypted", len(pods)), s.records(ctx, []string{installed}, nil)
 }
 
 func (s *installation) upgradeUnderLoad(ctx context.Context) (string, error) {

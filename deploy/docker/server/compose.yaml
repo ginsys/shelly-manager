@@ -1,6 +1,6 @@
 # The Shelly Manager server, for people who install it with Docker. It needs no copy of the repository.
-# Read docs/guides/docker.md first: the .env file beside this one holds the version and the admin key,
-# or says that there is no key.
+# Read docs/guides/docker.md first: the .env file beside this one holds the version, the admin key (or says
+# that there is none) and SHELLY_SECURITY_ENCRYPTION_KEY, without which the server does not start.
 
 # A fixed name, so that the data volume is shelly-manager_data whatever the folder is called.
 name: shelly-manager

@@ -13,6 +13,7 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 |---|---|---|
 | `adminAuth` | `key` | `key` or `none`. `none` runs the server without an admin key: anybody who reaches it can use it. See [Without an admin key](kubernetes.md#without-an-admin-key) |
 | `adminKeySecret` | required, except with `adminAuth: none` | Secret with the admin key. Not with `adminAuth: none` |
+| `encryptionKeySecret` | required | Secret with the key that encrypts the saved passwords, also with `adminAuth: none` |
 | `hostname` | required with a route | Host name of the route, and the only web origin the server accepts |
 | `replicas` | `1` | Number of server pods. SQLite supports exactly 1 |
 | `stopped` | `false` | `true` runs no server pod, for a restore or an upgrade that needs a stop |
@@ -56,6 +57,7 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 | Parameter | Keys in the Secret |
 |---|---|
 | `adminKeySecret` | `admin-api-key` |
+| `encryptionKeySecret` | `encryption-key`: 32 random bytes in base64; `encryption-key-old` only while you [replace it](kubernetes-upgrade-and-recovery.md#replace-the-encryption-key) |
 | `internalTLSSecret` | `tls.crt`, `tls.key` |
 | `exposure.tlsSecret` | `tls.crt`, `tls.key`: the certificate that browsers see, for `hostname` |
 | `database.passwordSecret` | `password` |

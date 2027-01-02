@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"io"
 	"net"
 	"net/http"
@@ -26,8 +27,28 @@ import (
 
 const settingsFile = "shelly-manager.yaml"
 
-// renderedSettings is the settings file of a rendered installation, and its container's environment with a
-// stand-in for every Secret value: "test-<secret>-<key>".
+// encryptionKey is a made-up key, the stand-in for the entry "encryption-key": the server takes only a real one.
+var encryptionKey = base64.StdEncoding.EncodeToString([]byte("made-up-key-of-32-bytes-for-test"))
+
+// variable is one entry of a container's env, with a stand-in for a Secret value: "test-<secret>-<key>". The
+// Secrets of these tests hold no old encryption key, so that entry gives no variable.
+func variable(entry deploytest.Object) (string, bool) {
+	name, _ := entry.Get("name").(string)
+	value, _ := entry.Get("value").(string)
+	if secret, ok := entry.Get("valueFrom", "secretKeyRef", "name").(string); ok {
+		switch key, _ := entry.Get("valueFrom", "secretKeyRef", "key").(string); key {
+		case "encryption-key":
+			value = encryptionKey
+		case "encryption-key-old":
+			return "", false
+		default:
+			value = "test-" + secret + "-" + key
+		}
+	}
+	return name + "=" + value, true
+}
+
+// renderedSettings is the settings file of a rendered installation, and its container's environment.
 func renderedSettings(t *testing.T, params map[string]any) (map[string]any, []string) {
 	t.Helper()
 	r := deploytest.Render(t, params)
@@ -45,13 +66,9 @@ func renderedSettings(t *testing.T, params map[string]any) (map[string]any, []st
 	var env []string
 	entries, _ := dep.Get("spec", "template", "spec", "containers", 0, "env").([]any)
 	for _, e := range entries {
-		entry := deploytest.Object(e.(map[string]any))
-		value, _ := entry.Get("value").(string)
-		if secret, ok := entry.Get("valueFrom", "secretKeyRef", "name").(string); ok {
-			value = "test-" + secret + "-" + entry.Get("valueFrom", "secretKeyRef", "key").(string)
+		if v, ok := variable(deploytest.Object(e.(map[string]any))); ok {
+			env = append(env, v)
 		}
-		name, _ := entry.Get("name").(string)
-		env = append(env, name+"="+value)
 	}
 	return settings, env
 }
@@ -107,10 +124,11 @@ func loadRendered(t *testing.T, params map[string]any) *config.Config {
 }
 
 var kubernetesParams = map[string]any{
-	"adminKeySecret": "keys",
-	"hostname":       "shelly.example.org",
-	"discovery":      map[string]any{"networks": []any{"192.168.1.0/24", "10.20.0.0/16"}},
-	"metrics":        map[string]any{"keySecret": "metrics"},
+	"adminKeySecret":      "keys",
+	"encryptionKeySecret": "encryption",
+	"hostname":            "shelly.example.org",
+	"discovery":           map[string]any{"networks": []any{"192.168.1.0/24", "10.20.0.0/16"}},
+	"metrics":             map[string]any{"keySecret": "metrics"},
 	"settings": map[string]any{
 		"discovery": map[string]any{"timeout": 7},
 		"logging":   map[string]any{"level": "debug"},
@@ -236,12 +254,13 @@ func TestKubernetesSettings_ServerStartsAndRefuses(t *testing.T) {
 // Every Secret the pod gets as a variable reaches the setting it is for.
 func TestKubernetesSettings_SecretsReachTheServer(t *testing.T) {
 	loaded := loadRendered(t, map[string]any{
-		"adminKeySecret": "keys",
-		"agentKeySecret": "agents",
-		"smtpSecret":     "mail",
-		"metrics":        map[string]any{"keySecret": "metrics"},
-		"discovery":      map[string]any{"networks": []any{"192.168.1.0/24"}},
-		"routerSecret":   "router",
+		"adminKeySecret":      "keys",
+		"encryptionKeySecret": "encryption",
+		"agentKeySecret":      "agents",
+		"smtpSecret":          "mail",
+		"metrics":             map[string]any{"keySecret": "metrics"},
+		"discovery":           map[string]any{"networks": []any{"192.168.1.0/24"}},
+		"routerSecret":        "router",
 		"settings": map[string]any{"router": map[string]any{
 			// what the server takes besides a plain name: the scheme in capitals, an IPv6 address, a port
 			"url": "HTTPS://[2001:db8::1]:8443", "network": "192.0.2.0/24", "range_start": "192.0.2.10", "range_end": "192.0.2.20",
@@ -255,15 +274,17 @@ func TestKubernetesSettings_SecretsReachTheServer(t *testing.T) {
 	assert.Equal(t, "test-agents-agent-api-key", loaded.Security.AgentAPIKey)
 	assert.Equal(t, metricsKey, loaded.Security.MetricsAPIKey)
 	assert.Equal(t, "test-mail-password", loaded.Notifications.Email.SMTPPassword)
+	assert.Equal(t, encryptionKey, loaded.Security.EncryptionKey)
 }
 
 // The PostgreSQL and MySQL settings are read by the server's own configuration code; no database runs.
 func TestKubernetesSettings_Databases(t *testing.T) {
 	params := func(database map[string]any) map[string]any {
 		return map[string]any{
-			"adminKeySecret": "keys",
-			"discovery":      map[string]any{"networks": []any{"192.168.1.0/24"}},
-			"database":       database,
+			"adminKeySecret":      "keys",
+			"encryptionKeySecret": "encryption",
+			"discovery":           map[string]any{"networks": []any{"192.168.1.0/24"}},
+			"database":            database,
 		}
 	}
 	check := func(t *testing.T, loaded *config.Config) {

@@ -117,7 +117,7 @@ Internal documentation for contributors:
 - [`development/RELEASE_WORKFLOW_DESIGN.md`](development/RELEASE_WORKFLOW_DESIGN.md) - record, superseded by the shared release workflow: versioning, artifacts and a release workflow (ginsys/shelly-manager#846)
 - [`development/DESIRED_CONFIG_ROLLBACK_DESIGN.md`](development/DESIRED_CONFIG_ROLLBACK_DESIGN.md) - design note: roll a device's desired configuration back to an earlier version (ginsys/shelly-manager#775)
 - [`development/KUBERNETES_DEPLOYMENT_DESIGN.md`](development/KUBERNETES_DEPLOYMENT_DESIGN.md) - design: deploy on Kubernetes with Flux, from a signed manifest package and parameters (ginsys/shelly-manager#951)
-- [`development/SECRETS_AT_REST_DESIGN.md`](development/SECRETS_AT_REST_DESIGN.md) - design, not built: passwords, keys and tokens encrypted in the database (ginsys/shelly-manager#1220)
+- [`development/SECRETS_AT_REST_DESIGN.md`](development/SECRETS_AT_REST_DESIGN.md) - design: passwords, keys and tokens encrypted in the database (ginsys/shelly-manager#1220)
 
 ---
 

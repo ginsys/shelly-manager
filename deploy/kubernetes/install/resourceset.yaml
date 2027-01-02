@@ -25,7 +25,7 @@ spec:
 
         <<- /* Every name an administrator can write: the table in docs/guides/kubernetes-parameters.md. */>>
         <<- $params := list
-              "adminAuth" "adminKeySecret" "hostname" "replicas" "stopped"
+              "adminAuth" "adminKeySecret" "encryptionKeySecret" "hostname" "replicas" "stopped"
               "database.type" "database.provisioning" "database.host" "database.port" "database.name" "database.user"
               "database.sslMode" "database.passwordSecret" "database.dsnSecret" "database.maxOpenConns"
               "database.instances" "database.storage.size" "database.storage.class"
@@ -111,7 +111,7 @@ spec:
 
         <<- /* These hold text and nothing else: a number would render as "%!s(int64=1)", "true" as a YAML boolean. */>>
         <<- range $path := list
-              "adminAuth" "adminKeySecret" "hostname" "database.type" "database.provisioning" "database.host" "database.name"
+              "adminAuth" "adminKeySecret" "encryptionKeySecret" "hostname" "database.type" "database.provisioning" "database.host" "database.name"
               "database.user" "database.sslMode" "database.passwordSecret" "database.dsnSecret" "database.storage.size"
               "database.storage.class" "database.backup.objectStore" "database.backup.schedule" "storage.size"
               "storage.class" "exposure.type" "exposure.gateway.name" "exposure.gateway.namespace"
@@ -139,6 +139,8 @@ spec:
         <<- $keyless := eq $adminAuth "none" >>
         <<- if and $keyless (hasKey $p "adminKeySecret") >><<- fail "adminKeySecret: not with adminAuth none" >><<- end >>
         <<- if not (or $keyless (get $p "adminKeySecret")) >><<- fail "adminKeySecret: required" >><<- end >>
+        <<- /* A managed installation does not start without it, also one without an admin key. */>>
+        <<- if not (get $p "encryptionKeySecret") >><<- fail "encryptionKeySecret: required" >><<- end >>
         <<- if not (get $discovery "networks") >><<- fail "discovery.networks: required" >><<- end >>
 
         <<- $replicas := ternary (get $p "replicas") 1 (hasKey $p "replicas") >>
@@ -181,6 +183,7 @@ spec:
 
         <<- $names := dict
               "adminKeySecret" (get $p "adminKeySecret") "internalTLSSecret" (get $p "internalTLSSecret")
+              "encryptionKeySecret" (get $p "encryptionKeySecret")
               "internalTLSCAConfigMap" (get $p "internalTLSCAConfigMap") "caBundleSecret" (get $p "caBundleSecret")
               "agentKeySecret" (get $p "agentKeySecret")
               "smtpSecret" (get $p "smtpSecret") "imagePullSecret" (get $p "imagePullSecret") "routerSecret" (get $p "routerSecret")
@@ -395,6 +398,8 @@ spec:
         <<- $env := list >>
         <<- $secretEnv := list
               (list "SHELLY_SECURITY_ADMIN_API_KEY" (get $p "adminKeySecret") "admin-api-key")
+              (list "SHELLY_SECURITY_ENCRYPTION_KEY" (get $p "encryptionKeySecret") "encryption-key")
+              (list "SHELLY_SECURITY_ENCRYPTION_KEY_OLD" (get $p "encryptionKeySecret") "encryption-key-old")
               (list "SHELLY_SECURITY_AGENT_API_KEY" (get $p "agentKeySecret") "agent-api-key")
               (list "SHELLY_SECURITY_METRICS_API_KEY" (get $metrics "keySecret") "metrics-api-key")
               (list "SHELLY_DATABASE_PASSWORD" (get $db "passwordSecret") "password")

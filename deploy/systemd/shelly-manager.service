@@ -16,8 +16,8 @@ WorkingDirectory=/opt/shelly-manager/current
 # the environment file wins over the line here.
 Environment=SHELLY_DATABASE_PATH=/var/lib/shelly-manager/shelly.db
 Environment=SHELLY_EXPORT_OUTPUT_DIRECTORY=/var/lib/shelly-manager/exports
-# No start without an admin key, unless the file below says SHELLY_SECURITY_ADMIN_AUTH=none, and no change of a
-# key from the web page.
+# No start without an admin key, unless the file below says SHELLY_SECURITY_ADMIN_AUTH=none, or without
+# SHELLY_SECURITY_ENCRYPTION_KEY in that file, and no change of a key from the web page.
 Environment=SHELLY_SECURITY_MANAGED_DEPLOYMENT=true
 EnvironmentFile=/etc/shelly-manager/environment
 ExecStart=/opt/shelly-manager/current/shelly-manager server

@@ -331,8 +331,8 @@ func (c *Config) ValidateAgentEnrolment() error {
 }
 
 // ValidateManagedDeployment stops the start on a setting that would leave the Prometheus address, or a
-// managed installation, open without anybody seeing it. It runs after the secret overrides, which supply
-// the keys. No message quotes a key.
+// managed installation, open without anybody seeing it, and on a managed installation that would store
+// passwords readable. It runs after the secret overrides, which supply the keys. No message quotes a key.
 func (c *Config) ValidateManagedDeployment() error {
 	s := c.Security
 	if key := s.MetricsAPIKey; key != "" {
@@ -359,6 +359,11 @@ func (c *Config) ValidateManagedDeployment() error {
 	// The exact value that selects the test-mode router and the test database settings.
 	if os.Getenv("SHELLY_SECURITY_VALIDATION_TEST_MODE") == "true" {
 		return errors.New("security.managed_deployment is on and SHELLY_SECURITY_VALIDATION_TEST_MODE is \"true\": test mode drops protections, so unset one of the two")
+	}
+	// It reaches also a person whose key line got lost, who must not make a new key.
+	if strings.TrimSpace(s.EncryptionKey) == "" {
+		return errors.New("No encryption key. Set SHELLY_SECURITY_ENCRYPTION_KEY or SHELLY_SECURITY_ENCRYPTION_KEY_FILE. " + //nolint:staticcheck // a person reads it as written
+			"If this server had a key before, set that one. If not, make a new one (openssl rand -base64 32) and keep a copy of it outside this server.")
 	}
 	return nil
 }

@@ -242,11 +242,15 @@ func (r *direct) install(ctx context.Context) (string, error) {
 	if s.key, err = newKey(); err != nil {
 		return "", err
 	}
-	// "Steps 1 and 3 of the Flux route": the namespace and the Secret of the admin key.
+	// "Steps 1 and 3 of the Flux route": the namespace and the Secrets of the two keys.
 	if _, err = s.k.ctl(ctx, "create", "namespace", namespace); err != nil {
 		return "", err
 	}
 	if _, err = s.createSecret(ctx); err != nil {
+		return "", err
+	}
+	// An old key that is there but empty is none, as one that is missing: the other route has no entry.
+	if err = s.createEncryptionSecret(ctx, "--from-literal=encryption-key-old="); err != nil {
 		return "", err
 	}
 	if err = s.db.prepare(ctx); err != nil {
@@ -396,33 +400,44 @@ func (r *direct) newVersion(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	finished := false
+	finished, sealed := false, false
 	for _, p := range pods {
 		log, err := s.k.ns(ctx, "logs", p.Metadata.Name)
 		if err != nil {
 			return "", err
 		}
 		finished = finished || finishedStep4(log)
+		sealed = sealed || strings.Contains(log, encrypted)
 	}
-	if !finished {
-		return "", errors.New("no new pod says it finished step 4 (websocket keys)")
+	if !finished || !sealed {
+		return "", fmt.Errorf("the new pods did not both finish step 4 (%t) and encrypt what is stored (%t)", finished, sealed)
 	}
-	return fmt.Sprintf("%d new pod(s), step 4 done", len(pods)), s.records(ctx, []string{installed}, nil)
+	return fmt.Sprintf("%d new pod(s), step 4 done, passwords encrypted", len(pods)), s.records(ctx, []string{installed}, nil)
 }
 
 func (r *direct) upgrade(ctx context.Context) (string, error) {
 	if err := r.s.backup(ctx); err != nil {
 		return "", err
 	}
+	// As the guide says for the first start with a key: no older server runs beside the new one.
 	if r.s.replicas() > 1 {
-		return r.s.underLoad(ctx, r.newVersion)
+		if err := r.stop(ctx); err != nil {
+			return "", err
+		}
 	}
 	return r.newVersion(ctx)
 }
 
-// olderFiles is the start of "Go back": the older files and no restore. Upgrade step 4 shuts no older server
-// out, so this older one becomes ready. Then the newer files again, for the proofs that follow.
+// olderFiles is "Go back": stop, restore the backup from before the upgrade, then the older files. Then the newer
+// files again, for the proofs that follow.
 func (r *direct) olderFiles(ctx context.Context) (string, error) {
+	if err := r.stop(ctx); err != nil {
+		return "", err
+	}
+	how, err := r.restore(ctx)
+	if err != nil {
+		return "", err
+	}
 	for _, version := range []string{previous, next} {
 		r.s.tag = version
 		if err := r.get(ctx, version); err != nil {
@@ -434,11 +449,11 @@ func (r *direct) olderFiles(ctx context.Context) (string, error) {
 		if err := r.running(ctx); err != nil {
 			return "", err
 		}
-		if err := r.s.records(ctx, []string{installed}, nil); err != nil {
+		if err := r.s.records(ctx, []string{installed, r.s.dumped}, nil); err != nil {
 			return "", err
 		}
 	}
-	return "the older server became ready on the upgraded database, then the newer files again", nil
+	return how + ", the older server ran, then the newer files again", nil
 }
 
 // wrongSetting is the warning under "Change a setting": no server, and the page's log command says why.
@@ -617,7 +632,7 @@ func (s *installation) kubectlProofs() []proof {
 		{"restart after a changed Secret", 10 * time.Minute, r.changedSecret},
 		{"stop, and start with apply", 10 * time.Minute, r.stopAndStart},
 		{"upgrade", 15 * time.Minute, r.upgrade},
-		{"go back to the older files, no restore", 10 * time.Minute, r.olderFiles},
+		{"go back to the older files, restore first", 20 * time.Minute, r.olderFiles},
 	}
 	if e.database == "sqlite" {
 		proofs = append(proofs, proof{"a wrong setting", 10 * time.Minute, r.wrongSetting})

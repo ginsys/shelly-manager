@@ -28,11 +28,28 @@ Two keys, two jobs. The admin key opens every guarded route (but see [the agent'
 
 **The metrics key.** `security.metrics_api_key` (`SHELLY_SECURITY_METRICS_API_KEY` or `_FILE`) is the only key that opens `GET /api/v1/metrics/prometheus`; neither the admin key nor the agent key does, and the metrics key opens nothing else. Prometheus sends it as `Authorization: Bearer <key>`. With no metrics key the address is open, as before. A key equal to the admin or agent key, or one that starts or ends with a blank or holds a line end or another control character, stops the start-up. The final newline of a key file is fine; a file written with CRLF keeps the CR and is refused. An unset or empty value is no key.
 
+## Stored passwords
+
+The server stores the passwords of your devices, templates and notification channels encrypted with
+`SHELLY_SECURITY_ENCRYPTION_KEY`. In the install files the key stands beside the admin key. Keep a copy of it
+outside the server: without it the passwords cannot be read, also not from a backup. A
+[managed deployment](#managed-deployment) does not start without the key. Another installation starts and stores
+them readable.
+
+- **To replace the key:** stop every server and every running command. Set the new key, and the present one as
+  `SHELLY_SECURITY_ENCRYPTION_KEY_OLD`. Start one server. Its log says `Passwords encrypted again with key` (at
+  the log level `info`). Then take the old key out, and keep it as long as you keep backups that were made with it.
+- **If the key is lost:** set a new key, and `SHELLY_SECURITY_ENCRYPTION_KEY_OLD=lost:<id>` with the id that the
+  server's log names. The server removes the stored passwords, says so and stops. Take that line out and start it
+  again. The Devices page lists what you have to type again.
+
+On Kubernetes, follow [Replace the encryption key](../guides/kubernetes-upgrade-and-recovery.md#replace-the-encryption-key).
+
 ## Managed deployment
 
 Set `security.managed_deployment` (`SHELLY_SECURITY_MANAGED_DEPLOYMENT=true`) when the installation is set up from outside, for example by Kubernetes. Off is the default. When it is on:
 
-- The server does not start without an admin key (unless [`security.admin_auth` is `none`](#without-an-admin-key)), with one that no request header can carry (the rule of the metrics key above), nor with `SHELLY_SECURITY_VALIDATION_TEST_MODE=true`.
+- The server does not start without an admin key (unless [`security.admin_auth` is `none`](#without-an-admin-key)), with one that no request header can carry (the rule of the metrics key above), without an [encryption key](#stored-passwords), nor with `SHELLY_SECURITY_VALIDATION_TEST_MODE=true`.
 - `POST /api/v1/admin/rotate-admin-key`, `POST /api/v1/metrics/enable` and `POST /api/v1/metrics/disable` answer `403` (`MANAGED_DEPLOYMENT`; the rotation answers `FORBIDDEN` with `security.admin_auth: none`) and change nothing. Change the secret or `metrics.enabled` where the server gets it, and restart.
 - `GET /api/v1/metrics/prometheus` is closed (`403`) until a metrics key is set.
 - An empty `security.cors.allowed_origins` allows no other origin, for HTTP and for the live metrics connection. The server's own page still works, as long as the browser's `Origin` host equals the `Host` header the server receives. Behind a proxy that replaces `Host`, list the public origin.

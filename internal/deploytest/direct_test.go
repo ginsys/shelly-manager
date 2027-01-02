@@ -25,7 +25,8 @@ type directFolder struct {
 }
 
 func directFolders() []directFolder {
-	network := map[string]any{"adminKeySecret": "shelly-manager-keys", "discovery": map[string]any{"networks": []any{"192.168.1.0/24"}}}
+	network := map[string]any{"adminKeySecret": "shelly-manager-keys", "encryptionKeySecret": "shelly-manager-encryption",
+		"discovery": map[string]any{"networks": []any{"192.168.1.0/24"}}}
 	with := func(extra ...map[string]any) map[string]any {
 		params := merge(network, nil)
 		for _, e := range extra {

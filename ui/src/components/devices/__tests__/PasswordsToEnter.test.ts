@@ -83,6 +83,18 @@ describe('PasswordsToEnter', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('does not say it any more once a newer read fails', async () => {
+    get.mockResolvedValueOnce({ data: { success: true, data: { places: [], stored_readable: true } } } as never)
+    get.mockRejectedValueOnce(new Error('500'))
+    const wrapper = await notice()
+
+    await (wrapper.vm as unknown as { read: () => Promise<void> }).read()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('could not be loaded')
+    expect(wrapper.text()).not.toContain('stored readable')
+  })
+
   it('shows nothing when nothing is missing', async () => {
     get.mockResolvedValue(answer([]))
 

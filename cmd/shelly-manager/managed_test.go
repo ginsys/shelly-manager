@@ -26,6 +26,8 @@ func TestServerProcess_RefusesAnUnsafeStart(t *testing.T) {
 		"managed with a blank key":     {managedOn + "  admin_api_key: \"  \"\n", nil, "security.admin_api_key"},
 		"managed in test mode": {managedOn + "  admin_api_key: k\n",
 			[]string{"SHELLY_SECURITY_VALIDATION_TEST_MODE=true"}, "SHELLY_SECURITY_VALIDATION_TEST_MODE"},
+		"managed without an encryption key": {managedOn + "  admin_api_key: k\n", nil,
+			"No encryption key. Set SHELLY_SECURITY_ENCRYPTION_KEY or "},
 		"blank metrics key":     {"", []string{"SHELLY_SECURITY_METRICS_API_KEY= "}, "security.metrics_api_key"},
 		"half a router section": {"", []string{"SHELLY_ROUTER_URL=https://router.example.test"}, "router.api_key"},
 		"a router over plain HTTP": {"router:\n  url: http://router.example.test\n  api_key: k\n  api_secret: s\n" +
@@ -66,10 +68,13 @@ func TestServerProcess_ManagedWithKeysFromFiles(t *testing.T) {
 	admin, scrape := filepath.Join(dir, "admin"), filepath.Join(dir, "scrape")
 	writeFile(t, admin, []byte("admin-from-file-7c1f\n"))
 	writeFile(t, scrape, []byte("scrape-from-file-93ad\n"))
+	encryption := filepath.Join(dir, "encryption")
+	writeFile(t, encryption, []byte(encryptionKey+"\n"))
 
 	addr := freeAddr(t)
 	cmd, output := serverCommand(t, buildTestBinary(t), addr, managedOn)
-	cmd.Env = append(cmd.Env, "SHELLY_SECURITY_ADMIN_API_KEY_FILE="+admin, "SHELLY_SECURITY_METRICS_API_KEY_FILE="+scrape)
+	cmd.Env = append(cmd.Env, "SHELLY_SECURITY_ADMIN_API_KEY_FILE="+admin, "SHELLY_SECURITY_METRICS_API_KEY_FILE="+scrape,
+		"SHELLY_SECURITY_ENCRYPTION_KEY_FILE="+encryption)
 	p := startProcess(t, cmd, output)
 	p.waitListens(t, addr, 30*time.Second)
 	p.output = nil // a later failure prints no log: the test is that the log holds no key
@@ -110,7 +115,7 @@ func TestServerProcess_ManagedWithKeysFromFiles(t *testing.T) {
 			t.Errorf("%s with key %q: %d, want %d", c.path, c.key, got, c.want)
 		}
 	}
-	for _, key := range []string{"admin-from-file-7c1f", "scrape-from-file-93ad"} {
+	for _, key := range []string{"admin-from-file-7c1f", "scrape-from-file-93ad", encryptionKey} {
 		if strings.Contains(answers.String()+output.String(), key) {
 			t.Errorf("an answer or the log quotes a key")
 		}

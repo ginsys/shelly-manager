@@ -6,7 +6,7 @@ no copy of the repository:
 | Path | What it holds |
 |---|---|
 | `/opt/shelly-manager` | the program, one folder for each version you unpacked, and the link `current` |
-| `/etc/shelly-manager/environment` | your admin key and your settings; you write it |
+| `/etc/shelly-manager/environment` | your two keys and your settings; you write it |
 | `/var/lib/shelly-manager` | your data: the database, backups and exports |
 
 **The first release after v0.7.0-beta.2 is the first one with this archive.** For v0.7.0-beta.2 and older
@@ -72,18 +72,24 @@ The commands use `vX.Y.Z` for the version you install, and `amd64` for the proce
    sudo chmod 600 /etc/shelly-manager/environment
    ```
 
-3. Make an admin key. The command prints it.
+3. Make two keys. Each command prints one. The first is the admin key, which you sign in with. The second is
+   the encryption key: the server stores your devices' passwords encrypted with it.
 
    ```sh
    openssl rand -hex 32
+   openssl rand -base64 32
    ```
 
-4. Open the file with `sudoedit /etc/shelly-manager/environment` and write the key and your networks:
+4. Open the file with `sudoedit /etc/shelly-manager/environment` and write the keys and your networks:
 
    ```text
-   SHELLY_SECURITY_ADMIN_API_KEY=the-key-from-step-3
+   SHELLY_SECURITY_ADMIN_API_KEY=the-first-key-from-step-3
+   SHELLY_SECURITY_ENCRYPTION_KEY=the-second-key-from-step-3
    SHELLY_DISCOVERY_NETWORKS=192.168.1.0/24
    ```
+
+   **Keep a copy of the encryption key somewhere else,** such as in a password manager. Without it nobody can
+   read the saved passwords, also not from a backup.
 
 5. Install the service file from the archive.
 
@@ -111,8 +117,9 @@ say how it reads the file.
 The service file sets three settings itself. A line for one of them in your file wins over it, so do not add
 one: `SHELLY_DATABASE_PATH`, `SHELLY_EXPORT_OUTPUT_DIRECTORY` and `SHELLY_SECURITY_MANAGED_DEPLOYMENT`. With the
 last one the server runs as a [managed deployment](../security/SECURITY_SECRETS.md#managed-deployment): it does
-not start without an admin key, unless you say there is none, and you change the key in your file, not on the
-web page.
+not start without an admin key, unless you say there is none, or without the encryption key. You change the keys
+in your file, not on the web page. To replace the encryption key, see
+[Stored passwords](../security/SECURITY_SECRETS.md#stored-passwords).
 
 The file `configs/shelly-manager.yaml` in the program's folder holds the defaults. Do not edit it: an upgrade
 brings a new one. A file `/etc/shelly-manager/shelly-manager.yaml` is never read, because the server finds the
@@ -126,7 +133,8 @@ This page writes `localhost:8080`, or port 8080, for the web page. If you set `S
 ## Without an admin key
 
 Write `SHELLY_SECURITY_ADMIN_AUTH=none` in your file, with no `SHELLY_SECURITY_ADMIN_API_KEY` line. The web page
-then asks for no key, and in the `curl` commands on this page you leave out the `Authorization` header.
+then asks for no key, and in the `curl` commands on this page you leave out the `Authorization` header. The
+encryption key stays as it is.
 
 **Anybody who reaches the server can use it, and can download a backup that holds the saved passwords.** Do this
 only where something else decides who reaches it: a sign-in proxy that is the only way in, or a network where you
@@ -312,6 +320,32 @@ An upgrade keeps both. Keep copies of your backups on another computer.
 `curl http://localhost:8080/api/v1/version` shows the version that runs. If you changed the service file, keep
 your changes in a [drop-in file](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html)
 (`sudo systemctl edit shelly-manager`), which an upgrade does not replace.
+
+### If you have no encryption key yet
+
+The server does not start without one. Upgrade like this:
+
+1. [Back up](#back-up). Keep that backup: it is your way back.
+2. Make a key with `openssl rand -base64 32`. Keep a copy of it somewhere else. Add it to your file with
+   `sudoedit /etc/shelly-manager/environment`:
+
+   ```text
+   SHELLY_SECURITY_ENCRYPTION_KEY=<the key>
+   ```
+
+3. Stop the server, and every other server and command that uses this database.
+
+   ```sh
+   sudo systemctl stop shelly-manager
+   ```
+
+4. Do steps 2 and 3 of [Upgrade](#upgrade). They start the new server.
+5. Look in the log for `Stored passwords are now encrypted with key`. With the log level `warn` or `error` the line
+   does not appear: then the sign is that the Devices page does not say "Passwords are stored readable".
+
+   ```sh
+   sudo journalctl -u shelly-manager
+   ```
 
 ## Go back
 

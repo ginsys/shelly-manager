@@ -33,14 +33,27 @@ spec:
             - --config=/app/configs/shelly-manager.yaml
             # Where the Backups page puts a backup, with the Output Directory it proposes.
             - /data/exports/data/backups/BACKUP-FILE-NAME
-            # Add the next line only when the old encryption key of the backup is lost. The command then also
-            # needs the server's new key, in SHELLY_SECURITY_ENCRYPTION_KEY, which this Job does not set.
+            # Add the next line only when the old encryption key of the backup is lost.
             # - --without-passwords
           env:
             - name: SHELLY_DATABASE_PROVIDER
               value: sqlite
             - name: SHELLY_DATABASE_DSN
               value: /data/shelly.db
+            # The server's keys. Where your Secret has another name than this one, change it in both. The
+            # second entry is only needed for a backup of another key.
+            - name: SHELLY_SECURITY_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: shelly-manager-encryption
+                  key: encryption-key
+                  optional: true
+            - name: SHELLY_SECURITY_ENCRYPTION_KEY_OLD
+              valueFrom:
+                secretKeyRef:
+                  name: shelly-manager-encryption
+                  key: encryption-key-old
+                  optional: true
           resources:
             requests:
               memory: 128Mi
