@@ -1081,8 +1081,8 @@ whose configuration does not fix the setting uses the new value, and it is still
 | Search for devices | Wait for a device to answer | `discovery.timeout` | 1 to 30 seconds | 5 seconds |
 | Log | Log level | `logging.level` | `debug`, `info`, `warn` or `error` | `info` |
 
-A search asks the networks for at most 10 minutes; reading the devices that it found comes after that. At a wait of
-5 seconds, a network larger than a `/20` may not be searched to its end, and then the networks after it in the list are
+The scan of the networks ends after at most 10 minutes; the multicast query and reading the devices that were found
+come after that. At a wait of 5 seconds, a network larger than a `/20` may not be searched to its end, and then the networks after it in the list are
 not asked.
 
 Which value counts:
@@ -1096,18 +1096,18 @@ Which value counts:
 If you set a value on the page and the configuration fixes the same setting later, the configuration counts. The
 card then says that the value of the page is stored and not used.
 
-A search that already runs keeps the values it started with. With the level `warn` or `error`, the log lines that
-these guides tell you to look for do not appear; only the lines that the server writes while it starts still follow
-the level of its configuration. Another server of the same database, whose configuration does not fix the level,
+A search that already runs keeps the values it started with. With the level `warn` or `error`, the log leaves out
+information lines, also many that these guides tell you to look for. The lines that the server writes before its
+database is open follow the level of its configuration. Another server of the same database, whose configuration does not fix the level,
 normally uses a new level within 5 seconds; a slow database, or a backup that is being restored on that server, makes
 it later. A backup that you restore brings its own values of these three, and one without them leaves the
 configuration or the default, which the cards then show.
 
 ### Admin page: Configuration
 
-The Configuration card shows how the running server is set up. It is read only: the three settings above can be changed
-on their cards where no configuration fixes them; change any other setting where it comes from, then restart the
-server. The card gives the path of the settings file the server read, then each setting by the name the file
+The Configuration card shows how the running server is set up. It is read only: change a setting where it comes from,
+then restart the server. The three settings above can also be changed on their cards, without a restart, where no
+configuration fixes them. The card gives the path of the settings file the server read, then each setting by the name the file
 uses, with the value the server uses and where that value came from. The settings that are not at their default come
 first; the others are folded under **At their default**. A value comes from one of:
 
