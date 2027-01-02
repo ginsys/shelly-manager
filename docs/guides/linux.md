@@ -358,9 +358,9 @@ starts. Upgrade like this:
    sudo journalctl -u shelly-manager
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again some
-   seconds after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
-   enter again could not be loaded".
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again half
+   a minute after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   enter again could not be loaded". By then the page has its answer or has given up.
 
 ## Go back
 
@@ -370,7 +370,9 @@ backup is lost. It works with SQLite; for another database see [PostgreSQL or My
 The old version restores the backup itself. These steps need its archive, so go back to a release after
 v0.7.0-beta.2.
 
-1. Stop the server, and every other server and command that uses this database.
+1. Stop the server, and every other server and command that uses this database. Stop a
+   [Wi-Fi agent](wifi-agent.md) too, wherever it runs: a restored database holds again the set-ups that waited at
+   the backup, and an agent runs them. Cancel them under **Earlier set-ups** before you start it again.
 
    ```sh
    sudo systemctl stop shelly-manager
