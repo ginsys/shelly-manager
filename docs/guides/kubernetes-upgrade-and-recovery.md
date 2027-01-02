@@ -11,13 +11,14 @@ For an installation made as [Install Shelly Manager on Kubernetes](kubernetes.md
 - **SQLite:** create a database backup on the Backups page (in an older version Backup Management) and download it. Keep the Output Directory
   that the form proposes, `./data/backups`: the file is then in `/data/exports/data/backups` on the volume, under
   the same name as the download. Note the name, a restore needs it. With an empty Output Directory the file is
-  directly in `/data/exports`.
+  directly in `/data/exports`. Leave **Include passwords** on, where the form has it: a backup without them brings
+  no password back after [Go back](#go-back).
 - **PostgreSQL or MySQL, from the page:** a backup made on that page is a SQLite file with all
   data except the stored export files, passwords included. **Restore** on that page does not undo an upgrade: the
   database keeps what the upgrade changed in its tables, and an upgrade can shut the older version out. So before
   an upgrade also make the database's own backup, below.
-- **A dump holds your data:** run `umask 077` first in the shell that makes it, so that only you can read the
-  file.
+- **A dump holds your data:** run `umask 077` first in the shell that makes it and write a new file, so that only
+  you can read it. A file that is there already keeps its own permissions.
 - **PostgreSQL created for you:** find the primary pod, and dump the database to a file on your machine.
 
   ```sh
@@ -111,7 +112,8 @@ starts. Do not upgrade as above, but so:
    `kubectl -n shelly-manager describe secret shelly-manager-encryption` shows its entries, not their values. Where
    its `encryption-key` is your key, go on. Otherwise write your key into it: make `keys.yaml` with the
    `encryption-key` line alone and run the patch, as in [Replace the encryption key](#replace-the-encryption-key),
-   step 2.
+   step 2, or change it in Git where a tool writes the Secret from there. Where it lists `encryption-key-old` too,
+   take that out with the command of step 5 there.
 
 3. Set `stopped: true`, and wait until no server pod is left. Stop every other server and command that uses this
    database too.
@@ -131,9 +133,9 @@ starts. Do not upgrade as above, but so:
    kubectl -n shelly-manager logs -l app.kubernetes.io/name=shelly-manager --tail=-1 --prefix
    ```
 
-   With the log level `warn` or `error` the line does not appear. Then reload the Devices page and wait until it
-   has loaded, a few seconds: it shows your devices, and neither "Passwords are stored readable" nor "The list of passwords to enter again could not be
-   loaded".
+   With the log level `warn` or `error` the line does not appear. Then reload the Devices page, and look again some
+   seconds after your devices show: there is neither "Passwords are stored readable" nor "The list of passwords to
+   enter again could not be loaded".
 
 ## Replace the encryption key
 
@@ -210,6 +212,9 @@ Changing to another database moves no data.
 
 ## Go back
 
+**Going back to v0.7.0-beta.10 or older from a newer version, do not try the older tag first:** start with the
+steps below. What this paragraph says about parameters holds for their step 3.
+
 If the older version may still use the database, set the older tag, together with `images.server` and
 `images.agent` if you set them, and remove parameters that only the newer version knows. A release that does not
 know `adminAuth` needs an admin key: before you go back to one, create `shelly-manager-keys`
@@ -222,7 +227,8 @@ port that it reaches without a sign-in, or stop it. A release that does not know
 take it out in the same change as the older tag. The older server checks this itself: where it may not use the
 database, it does not become ready. Then restore the backup you made before the upgrade. Everything written after it is lost.
 
-1. [Stop](#stop-change-start). The server does not need to work for this.
+1. [Stop](#stop-change-start). The server does not need to work for this. Stop every other server and command
+   that uses this database too.
 2. [Restore](#restore), with the files of the **older** version. With SQLite, first read
    [Go back with SQLite](#go-back-with-sqlite). With PostgreSQL or MySQL, load your dump into a new, empty
    database, as the steps there do.
@@ -244,9 +250,10 @@ the package of the older version, and in `restore-job.yaml` put these lines in p
               /app/shelly-manager restore --config=/app/configs/shelly-manager.yaml "$f"
 ```
 
-The log says `Restored`. Only then go on: without a restore the server would start with an empty database.
-`File exists` means that an earlier try made `/data/upgraded`: where your database is already in it, run the Job as
-it came. Once the older version shows your devices, you can delete `/data/upgraded`.
+The log says `Restored`. `File exists` means that an earlier try made `/data/upgraded`: where your database is
+already in it, run the Job as it came, which may say `already holds this backup`. Only after one of these two
+answers go on: without a restore the server would start with an empty database. Once the older version shows your
+devices, you can delete `/data/upgraded`.
 
 ## Restore
 

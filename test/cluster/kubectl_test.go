@@ -154,9 +154,12 @@ func TestGoBackPageShowsTheJobTheClusterRunUses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The section a person follows, not anywhere on the page.
+	_, section, _ := strings.Cut(string(page), "\n### Go back with SQLite\n")
+	section, _, _ = strings.Cut(section, "\n## ")
 	want := strings.TrimSuffix(asideCommand("BACKUP-FILE-NAME", "/data/upgraded"), "\n          env:")
-	if !strings.Contains(string(page), "```yaml\n          "+want+"\n```") {
-		t.Errorf("the page does not show the command the cluster run uses:\n%s", want)
+	if !strings.Contains(section, "```yaml\n          "+want+"\n```") {
+		t.Errorf("the section does not show the command the cluster run uses:\n%s", want)
 	}
 }
 
