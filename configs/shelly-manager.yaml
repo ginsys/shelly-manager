@@ -16,7 +16,7 @@ server:
 
 # Application logging configuration
 logging:
-  level: "info"             # Log level (debug, info, warn, error)
+  # level: "info"           # Log level (debug, info, warn, error). The Admin page can change it while commented out.
   format: "text"            # Log format (text, json)
   output: "stdout"          # Log output (stdout, stderr, or file path)
 
@@ -54,9 +54,9 @@ database:
 
 # Device discovery configuration
 discovery:
-  networks:                 # Networks to scan for devices, IPv4 only
-    - "192.168.1.0/24"
-  timeout: 5                # Discovery timeout per device (seconds)
+  # networks:               # Networks to scan for devices, IPv4 only. The Admin page can change them while
+  #   - "192.168.1.0/24"    # these two lines are commented out.
+  # timeout: 5              # Seconds a search waits for a device. The Admin page can change it while commented out.
   enable_mdns: true         # Send an mDNS multicast query during discovery; false keeps discovery to the HTTP scan of the networks
   automatic: true           # Search every 15 minutes by itself (switched on the Devices page); false turns that off for this server
 

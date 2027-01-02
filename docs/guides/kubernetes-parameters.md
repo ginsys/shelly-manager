@@ -28,7 +28,7 @@ combination, and a misspelled name, stop the ResourceSet with a message, such as
 | `database.storage.size`, `class` | `5Gi`, cluster default | `in-cluster`, at creation |
 | `database.backup.objectStore`, `schedule` | none | `in-cluster`, at creation: an existing Barman ObjectStore, and when to back up, in six fields with seconds first |
 | `storage.size`, `class` | `1Gi`, cluster default | The volume, only with SQLite |
-| `discovery.networks` | required | IPv4 networks to scan, such as `192.168.1.0/24`. The server scans them when you ask, and by itself every 15 minutes while the switch on the Devices page is on |
+| `discovery.networks` | required | IPv4 networks to scan, such as `192.168.1.0/24`. The server scans them when you ask, and by itself every 15 minutes while the switch on the Devices page is on. The Admin page shows them and cannot change them |
 | `discovery.mdns` | `false` | Multicast search. It does not cross a normal pod network |
 | `exposure.type` | `none` | `none`, `httproute`, `ingress` |
 | `exposure.gateway.name`, `namespace`, `sectionName` | required for `httproute` | `sectionName` is the HTTPS listener. The package cannot check that it is one |
@@ -93,6 +93,10 @@ settings:
       smtp_user: shelly
       from_address: shelly@example.org
 ```
+
+Leave `discovery.timeout` and `logging.level` out to set them on the
+[Admin page](ui-guide.md#admin-page-search-for-devices-and-log), which needs no new pod. A value here wins over the
+page. Without either, the search time is 5 seconds and the level is `info`.
 
 The server reads an OPNsense [router](router.md) with a Secret and four settings, all of them or none:
 

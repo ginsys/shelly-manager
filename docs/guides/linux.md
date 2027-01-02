@@ -104,7 +104,7 @@ Each line in `/etc/shelly-manager/environment` is one setting. These are the one
 
 | Line | What it does |
 |---|---|
-| `SHELLY_DISCOVERY_NETWORKS` | the networks to search for devices, as `192.168.1.0/24`; separate several with a comma. Without it: `192.168.1.0/24` |
+| `SHELLY_DISCOVERY_NETWORKS` | the networks to search for devices, as `192.168.1.0/24`; separate several with a comma. Without it: `192.168.1.0/24`. Leave the line out to set the networks on the [Admin page](ui-guide.md#admin-page-search-for-devices-and-log) instead |
 | `SHELLY_SERVER_PORT` | the port that answers. Without it: `8080`. Choose a port above 1023 |
 | `SHELLY_SERVER_HOST` | the address on your computer that answers. Without it: all of them |
 | `SHELLY_SECURITY_AGENT_API_KEY` | a second key, for [the Wi-Fi agent](wifi-agent.md). Use another value than the admin key |
@@ -184,7 +184,8 @@ firewall, other computers reach the page only when the port is open to them.
 
 ## Find your devices
 
-The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`: when you ask, and every 15 minutes
+The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`, or without that line those of the
+[Admin page](ui-guide.md#admin-page-search-for-devices-and-log): when you ask, and every 15 minutes
 [by itself](ui-guide.md#search-by-itself) while the switch on the Devices page is on.
 
 On the web page, open **Devices** and press **Search for devices**. To search from a shell instead:

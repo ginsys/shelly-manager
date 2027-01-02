@@ -271,6 +271,9 @@ security:
 
 The keys and defaults are listed in `docs/security/API_SECURITY_FRAMEWORK.md`.
 
+Where neither the file nor a variable sets `discovery.networks`, `discovery.timeout` or `logging.level`, you can set
+it on the Admin page without a restart; see [the UI guide](docs/guides/ui-guide.md#admin-page-search-for-devices-and-log).
+
 **Provisioning Agent** (`/etc/shelly/provisioner.yaml`):
 ```yaml
 api:

@@ -2,13 +2,14 @@
   <section class="configuration" data-testid="configuration-card">
     <h2>Configuration</h2>
     <p class="note">
-      How this server is set up. Read only: change a setting where it comes from, then restart the server.
-      Settings that only the Wi-Fi agent uses are not shown here.
+      How this server is set up. Read only. Change the networks, the search time and the log level above; change any
+      other setting where it comes from, then restart the server. Settings that only the Wi-Fi agent uses are not
+      shown here.
     </p>
     <p v-if="error" class="err" data-testid="configuration-error">The configuration could not be read: {{ error }}</p>
     <template v-if="configuration">
       <p class="file">Settings file: <code>{{ configuration.settings_file }}</code></p>
-      <p v-if="configuration.page_values_unread" class="err" data-testid="page-values-unread">The values set on the Admin page could not be read, so the networks, the search time and the log level may differ from what is shown.</p>
+      <p v-if="configuration.page_values_unread" class="err" data-testid="page-values-unread">The values set on this page could not be read, so a search network, search time or log level shown as default may be another value now.</p>
       <component :is="part.folded ? 'details' : 'div'" v-for="part in parts" :key="part.title">
         <component :is="part.folded ? 'summary' : 'h3'">{{ part.title }} ({{ part.count }})</component>
         <table v-if="part.count">

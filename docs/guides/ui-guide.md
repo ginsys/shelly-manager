@@ -227,7 +227,8 @@ answer 5 minutes ago".
 
 #### Search for devices
 
-**Search for devices** on the Devices page (`/`) opens a dialog that names the networks in `discovery.networks`.
+**Search for devices** on the Devices page (`/`) opens a dialog that names the networks it searches. They come from
+`discovery.networks` or from the [Admin page](#admin-page-search-for-devices-and-log).
 A username (`admin` is filled in) and password are optional. On each found device that asks for a login and has none
 stored, the search tries them first and then the login of the
 [base template](#a-base-template-for-every-new-device), which the dialog names. The configured login
@@ -1069,10 +1070,41 @@ The Router card on the Admin page has one button, **Test**. It asks the server t
 and says what it found. It changes nothing on the router. The answers and the settings are in the
 [router guide](router.md).
 
+### Admin page: Search for devices and Log
+
+These two cards change three settings while the server runs. No restart is needed, every server of the same database
+uses the new value, and it is still there after a restart.
+
+| Card | What you see | Setting | What you can enter | Default |
+|---|---|---|---|---|
+| Search for devices | Networks to search | `discovery.networks` | one or more IPv4 networks, such as `192.168.1.0/24`, with commas between them | `192.168.1.0/24` |
+| Search for devices | Wait for a device to answer | `discovery.timeout` | 1 to 30 seconds | 5 seconds |
+| Log | Log level | `logging.level` | `debug`, `info`, `warn` or `error` | `info` |
+
+A search ends after at most 10 minutes. At a wait of 5 seconds, a network larger than a `/20` may not be searched to
+its end, and then the networks after it in the list are not asked.
+
+Which value counts:
+
+| Where the value is set | What the server uses | What the card shows |
+|---|---|---|
+| the settings file, a variable or a secret file that a variable names | that value | a lock and where the value comes from; no button |
+| not there, but on this page | the value of the page | `Set on this page`, with **Change** and **Back to the default** |
+| nowhere | the default | `Default`, with **Change** |
+
+If you set a value on the page and the configuration fixes the same setting later, the configuration counts. The
+card then says that the value of the page is stored and not used.
+
+A search that already runs keeps the values it started with. With the level `warn` or `error`, the log lines that
+these guides tell you to look for do not appear. Another server of the same database normally uses a new level
+within 5 seconds; a slow database, or a backup that is being restored on that server, makes it later. A backup that
+you restore brings its own values of these three, and one without them leaves the configuration or the default,
+which the cards then show.
+
 ### Admin page: Configuration
 
-The Configuration card shows how the running server is set up. It is read only: change a setting where it comes from,
-then restart the server. It gives the path of the settings file the server read, then each setting by the name the file
+The Configuration card shows how the running server is set up. It is read only: change the three settings above on
+their cards, and any other setting where it comes from, then restart the server. It gives the path of the settings file the server read, then each setting by the name the file
 uses, with the value the server uses and where that value came from. The settings that are not at their default come
 first; the others are folded under **At their default**. A value comes from one of:
 
@@ -1080,6 +1112,7 @@ first; the others are folded under **At their default**. A value comes from one 
 - `settings file`;
 - `variable SHELLY_…`: an environment variable, which wins over the file;
 - `secret file (SHELLY_…_FILE)`: a file that variable names;
+- `set on this page`: a value from the Search for devices card or the Log card;
 - `changed on the Admin page` or `changed while the server runs`: an admin key that was rotated, or metrics that were
   switched off, since the start. The restart brings back what is configured.
 
