@@ -99,8 +99,8 @@ func (s *ShellyService) PageSettings(ctx context.Context) ([]PageSetting, error)
 	return settings, nil
 }
 
-// SetPageSetting stores a value that a person set on the page. A request that has ended writes nothing;
-// a value that was written counts in the log whether or not the request has ended since.
+// SetPageSetting stores a value that a person set on the page. A request that has ended writes nothing.
+// Applying a written log level does not depend on the request.
 func (s *ShellyService) SetPageSetting(ctx context.Context, name, value string) error {
 	check, err := s.changeable(name)
 	if err != nil {
@@ -115,7 +115,7 @@ func (s *ShellyService) SetPageSetting(ctx context.Context, name, value string) 
 	// Before the level applies: a change to error leaves its own line behind. A sealed value never goes here.
 	s.logger.WithFields(map[string]any{"setting": name, "value": value, "component": "service"}).
 		Info("A setting was changed on the Admin page")
-	s.ApplyLogLevel()
+	s.applyChangedLevel(name)
 	return nil
 }
 
@@ -127,10 +127,17 @@ func (s *ShellyService) ResetPageSetting(ctx context.Context, name string) error
 	if err := database.DeletePageSetting(s.DB.GetDB().WithContext(ctx), name); err != nil {
 		return err
 	}
-	s.ApplyLogLevel()
+	s.applyChangedLevel(name)
 	s.logger.WithFields(map[string]any{"setting": name, "component": "service"}).
 		Info("A setting was set back to its default on the Admin page")
 	return nil
+}
+
+// applyChangedLevel applies the log level after a change of it. No other change waits for the log.
+func (s *ShellyService) applyChangedLevel(name string) {
+	if name == SettingLogLevel {
+		s.ApplyLogLevel()
+	}
 }
 
 func (s *ShellyService) changeable(name string) (func(string) (string, error), error) {
@@ -236,7 +243,8 @@ func checkNetworks(value string) (string, error) {
 	return joined, nil
 }
 
-// checkTimeout takes no more than 30 seconds: adding a device by its address waits no longer.
+// checkTimeout takes no more than 30 seconds: a device that is added by its address is not waited for
+// longer.
 func checkTimeout(value string) (string, error) {
 	seconds, err := strconv.Atoi(strings.TrimSpace(value))
 	if err != nil || seconds < 1 || seconds > 30 {

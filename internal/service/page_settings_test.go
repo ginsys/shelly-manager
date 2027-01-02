@@ -166,10 +166,11 @@ func TestPageSettings_ALookDoesNotUndoASave(t *testing.T) {
 	go func() { server.ApplyLogLevel(); close(looked) }()
 	<-read
 	go func() { saved <- server.SetPageSetting(context.Background(), SettingLogLevel, "error") }()
-	select {
-	case early := <-saved: // a save that does not wait for the look has ended long before this
-		saved <- early
-	case <-time.After(time.Second):
+	// Where the held look does not have the lock, the save ends first and the older level comes after
+	// it; where it does, the save waits for the look.
+	if server.levelLock.TryLock() {
+		server.levelLock.Unlock()
+		saved <- <-saved
 	}
 	close(goOn)
 	require.NoError(t, <-saved)
@@ -179,6 +180,27 @@ func TestPageSettings_ALookDoesNotUndoASave(t *testing.T) {
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.NotContains(t, string(content), "quiet")
+}
+
+// A setting that says nothing about the log does not wait for a look at the log level.
+func TestPageSettings_OtherSettingsDoNotWaitForTheLogLevel(t *testing.T) {
+	server := NewService(createTestDB(t), pageConfig())
+	server.levelLock.Lock()
+	defer server.levelLock.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		err := server.SetPageSetting(context.Background(), SettingNetworks, "198.51.100.0/24")
+		if err == nil {
+			err = server.ResetPageSetting(context.Background(), SettingNetworks)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Error("a change of the networks waits for the log level")
+	}
 }
 
 // The level counts for the loggers that were made from the one of the service, and a server takes
