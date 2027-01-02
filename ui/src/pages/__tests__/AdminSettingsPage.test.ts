@@ -17,6 +17,21 @@ vi.mock('../../components/provisioning/WifiAgentsCard.vue', async () => {
   return { default: { render: () => h('section', { id: 'wifi-agents' }, [h('h2', 'Wi-Fi agents')]) } }
 })
 
+// So has the card of the settings that a person can change: its place, and that the page hears it.
+vi.mock('../../components/PageSettingsCard.vue', async () => {
+  const { h } = await import('vue')
+  return {
+    default: {
+      emits: ['changed'],
+      setup: (_: unknown, { emit }: { emit: (name: 'changed') => void }) => () => h('div', { id: 'page-settings' }, [
+        h('h2', 'Search for devices'),
+        h('h2', 'Log'),
+        h('button', { type: 'button', onClick: () => emit('changed') }),
+      ]),
+    },
+  }
+})
+
 const rotate = vi.mocked(rotateAdminKey)
 const configuration = vi.mocked(getConfiguration)
 
@@ -51,7 +66,8 @@ describe('AdminSettingsPage', () => {
   // ginsys/shelly-manager#1208.
   it('starts with the Wi-Fi agents, and heads every part at the same level', () => {
     const headings = () => mount(AdminSettingsPage).findAll('h1, h2').map((h) => `${h.element.tagName} ${h.text()}`)
-    expect(headings().slice(0, 3)).toEqual(['H1 Admin Settings', 'H2 Wi-Fi agents', 'H2 Admin key'])
+    expect(headings()).toEqual(['H1 Admin Settings', 'H2 Wi-Fi agents', 'H2 Scheduled check', 'H2 Router',
+      'H2 Search for devices', 'H2 Log', 'H2 Admin key', 'H2 Configuration'])
     noAdminKey.value = true
     expect(headings()).not.toContain('H2 Admin key')
     expect(headings()[1]).toBe('H2 Wi-Fi agents')
@@ -166,6 +182,15 @@ describe('AdminSettingsPage', () => {
     configuration.mockClear()
     await fill(w, 'abc', 'abc')
     await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(configuration).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the configuration again after a setting was changed', async () => {
+    const w = mount(AdminSettingsPage)
+    await flushPromises()
+    configuration.mockClear()
+    await w.get('#page-settings button').trigger('click')
     await flushPromises()
     expect(configuration).toHaveBeenCalledTimes(1)
   })

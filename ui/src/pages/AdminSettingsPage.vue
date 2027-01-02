@@ -2,6 +2,9 @@
   <main style="padding:16px">
     <h1>Admin Settings</h1>
     <WifiAgentsCard />
+    <ScheduledCheckCard />
+    <RouterCard />
+    <PageSettingsCard @changed="changes++" />
     <p v-if="noAdminKey" class="note">
       This server runs without an admin key (security.admin_auth: none), so there is no key to rotate.
     </p>
@@ -41,9 +44,7 @@
       aria-live="polite"
     >{{ message }}</p>
     </template>
-    <ScheduledCheckCard />
-    <RouterCard />
-    <ConfigurationCard :reload="rotations" />
+    <ConfigurationCard :reload="changes" />
   </main>
 </template>
 
@@ -55,10 +56,11 @@ import { errorEnvelopeDetails, errorEnvelopeMessage } from '@/api/errorBody'
 import ScheduledCheckCard from '../components/ScheduledCheckCard.vue'
 import RouterCard from '../components/RouterCard.vue'
 import ConfigurationCard from '../components/ConfigurationCard.vue'
+import PageSettingsCard from '../components/PageSettingsCard.vue'
 import WifiAgentsCard from '../components/provisioning/WifiAgentsCard.vue'
 
-// The configuration card reads again after a rotation: it says that the key was changed here.
-const rotations = ref(0)
+// The configuration card reads again after a change: it shows the new key or value.
+const changes = ref(0)
 const newKey = ref('')
 const repeatKey = ref('')
 const loading = ref(false)
@@ -81,7 +83,7 @@ async function onRotate() {
   message.value = ''
   try {
     await rotateAdminKey(newKey.value)
-    rotations.value++
+    changes.value++
     ok.value = true
     message.value = 'Admin key rotated. This browser now uses the new key.'
     newKey.value = ''

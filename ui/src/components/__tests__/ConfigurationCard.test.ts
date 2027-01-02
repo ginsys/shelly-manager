@@ -96,8 +96,8 @@ describe('ConfigurationCard', () => {
     Object.assign(unread.data.data, { page_values_unread: true })
     get.mockResolvedValue(unread as never)
     const w = await card()
-    expect(w.get('[data-testid="page-values-unread"]').text()).toBe('The values set on the Admin page could not be read, '
-      + 'so the networks, the search time and the log level may differ from what is shown.')
+    expect(w.get('[data-testid="page-values-unread"]').text()).toBe('The values set on this page could not be read, '
+      + 'so a search network, search time or log level shown as default may be another value now.')
     expect(w.findAll('[data-testid^="setting-"]')).toHaveLength(1)
   })
 

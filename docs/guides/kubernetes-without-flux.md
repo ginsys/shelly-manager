@@ -82,7 +82,7 @@ patches:
 <!-- direct: settings mine/shelly-manager.yaml -->
 ```yaml
 server: {host: 0.0.0.0, port: 8080}
-logging: {level: info, format: text, output: stdout}
+logging: {format: text, output: stdout}
 database: {provider: sqlite, dsn: /data/shelly.db}
 discovery:
   networks: ["192.168.1.0/24"]   # your networks

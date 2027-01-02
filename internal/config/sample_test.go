@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/go-viper/mapstructure/v2"
@@ -27,10 +28,52 @@ func decodeExactly(t *testing.T, path string, complete bool) error {
 	})
 }
 
+// The sample leaves these three commented out, so that a person can change them on the Admin page
+// (ginsys/shelly-manager#1201). Each line as the sample has it, and as it reads when set.
+var freeOnTheAdminPage = [][2]string{
+	{`  # level: "info"`, `  level: "info"`},
+	{"  # networks:", "  networks:"},
+	{`  #   - "192.168.1.0/24"`, `    - "192.168.1.0/24"`},
+	{"  # timeout: 5", "  timeout: 5"},
+}
+
+// sampleWithThemSet is a copy of the sample with those lines set.
+func sampleWithThemSet(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(sampleFile)
+	require.NoError(t, err)
+	text := string(data)
+	for _, line := range freeOnTheAdminPage {
+		require.Equal(t, 1, strings.Count(text, "\n"+line[0]), "the sample has %q once", line[0])
+		text = strings.Replace(text, "\n"+line[0], "\n"+line[1], 1)
+	}
+	path := filepath.Join(t.TempDir(), "sample.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+	return path
+}
+
+func TestSampleConfigurationLeavesThePageSettingsFree(t *testing.T) {
+	read := func(path string) *viper.Viper {
+		v := viper.New()
+		v.SetConfigFile(path)
+		require.NoError(t, v.ReadInConfig())
+		return v
+	}
+	sample, set := read(sampleFile), read(sampleWithThemSet(t))
+	viper.Reset()
+	defer viper.Reset()
+	setDefaults()
+	for _, key := range []string{"logging.level", "discovery.networks", "discovery.timeout"} {
+		assert.False(t, sample.InConfig(key), "the sample fixes %s", key)
+		// The value written in the comment is the default.
+		assert.Equal(t, viper.GetStringSlice(key), set.GetStringSlice(key), key)
+	}
+}
+
 // The sample shows every setting and no other, and no other file in configs/ holds a setting the
 // programs do not know.
 func TestSampleConfigurationNamesEverySetting(t *testing.T) {
-	assert.NoError(t, decodeExactly(t, sampleFile, true), sampleFile)
+	assert.NoError(t, decodeExactly(t, sampleWithThemSet(t), true), sampleFile)
 
 	files, err := filepath.Glob("../../configs/*.yaml")
 	require.NoError(t, err)

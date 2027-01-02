@@ -78,7 +78,7 @@ in `.env` changes nothing: `SHELLY_SERVER_PORT` (8080 inside the container), `SH
 
 | Line in `.env` | What it does |
 |---|---|
-| `SHELLY_DISCOVERY_NETWORKS` | the networks to search for devices, as `192.168.1.0/24`; separate several with a comma. Without it: `192.168.1.0/24` |
+| `SHELLY_DISCOVERY_NETWORKS` | the networks to search for devices, as `192.168.1.0/24`; separate several with a comma. Without it: `192.168.1.0/24`. Leave the line out to set the networks on the [Admin page](ui-guide.md#admin-page-search-for-devices-and-log) instead |
 | `PUBLISH_PORT` | the port on your computer. Without it: `8080` |
 | `PUBLISH_ADDRESS` | the address on your computer that answers. Without it: all of them |
 | `SHELLY_SECURITY_AGENT_API_KEY` | a second key, for [the Wi-Fi agent](wifi-agent.md). Use another value than the admin key |
@@ -149,7 +149,8 @@ it, and the browser keeps it until you choose **Forget key** or the server refus
 
 ## Find your devices
 
-The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`: when you ask, and every 15 minutes
+The server finds devices by scanning the networks in `SHELLY_DISCOVERY_NETWORKS`, or without that line those of the
+[Admin page](ui-guide.md#admin-page-search-for-devices-and-log): when you ask, and every 15 minutes
 [by itself](ui-guide.md#search-by-itself) while the switch on the Devices page is on.
 
 On the web page, open **Devices** and press **Search for devices**. To search from a shell instead:
